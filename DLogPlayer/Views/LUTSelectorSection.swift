@@ -25,8 +25,8 @@ struct LUTSelectorSection: View {
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Color.orange.opacity(0.18), in: Capsule())
-                        .foregroundStyle(.orange)
+                        .background(Color.blue.opacity(0.18), in: Capsule())
+                        .foregroundStyle(.blue)
                 }
                 .buttonStyle(.plain)
             }
@@ -84,7 +84,7 @@ private struct LUTOptionRow: View {
             Button(action: onSelect) {
                 HStack(spacing: 10) {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(isSelected ? .orange : .secondary)
+                        .foregroundStyle(isSelected ? .blue : .secondary)
                         .font(.body)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -126,12 +126,12 @@ private struct LUTOptionRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(
-            isSelected ? Color.orange.opacity(0.14) : Color.white.opacity(0.05),
+            isSelected ? Color.blue.opacity(0.14) : Color.white.opacity(0.05),
             in: RoundedRectangle(cornerRadius: 10)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(isSelected ? Color.orange.opacity(0.7) : Color.white.opacity(0.07), lineWidth: 1)
+                .stroke(isSelected ? Color.blue.opacity(0.7) : Color.white.opacity(0.07), lineWidth: 1)
         )
     }
 }

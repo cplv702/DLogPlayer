@@ -26,7 +26,7 @@ struct TransportControlsView: View {
                         }
                     }
                 )
-                .tint(.orange)
+                .tint(.blue)
                 .disabled(controller.assetInfo == nil)
 
                 Text(formatTime(controller.duration))
@@ -50,7 +50,7 @@ struct TransportControlsView: View {
                 } label: {
                     Image(systemName: controller.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 30))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.blue)
                 }
                 .disabled(controller.assetInfo == nil)
 
@@ -67,7 +67,7 @@ struct TransportControlsView: View {
                 } label: {
                     Image(systemName: "repeat")
                         .font(.callout)
-                        .foregroundStyle(controller.isLooping ? .orange : .secondary)
+                        .foregroundStyle(controller.isLooping ? .blue : .secondary)
                 }
 
                 Spacer()
@@ -86,10 +86,10 @@ struct TransportControlsView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
-                            controller.settings.isSplitScreenEnabled ? Color.orange.opacity(0.24) : Color.white.opacity(0.08),
+                            controller.settings.isSplitScreenEnabled ? Color.blue.opacity(0.24) : Color.white.opacity(0.08),
                             in: Capsule()
                         )
-                        .foregroundStyle(controller.settings.isSplitScreenEnabled ? .orange : .primary)
+                        .foregroundStyle(controller.settings.isSplitScreenEnabled ? .blue : .primary)
                 }
                 .buttonStyle(.plain)
 

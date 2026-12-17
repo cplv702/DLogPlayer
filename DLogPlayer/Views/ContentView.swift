@@ -206,7 +206,7 @@ struct ContentView: View {
                     ZStack {
                         Color.black.opacity(0.55)
                         ProgressView("Loading 10-bit footage…")
-                            .tint(.orange)
+                            .tint(.blue)
                             .padding()
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                     }
@@ -222,7 +222,7 @@ struct ContentView: View {
         VStack(spacing: 14) {
             Image(systemName: "film.stack")
                 .font(.system(size: 42))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.blue)
 
             VStack(spacing: 4) {
                 Text("Log & LUT Player")
@@ -242,8 +242,8 @@ struct ContentView: View {
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(Color.orange, in: Capsule())
-                        .foregroundStyle(.black)
+                        .background(Color.blue, in: Capsule())
+                        .foregroundStyle(.white)
                 }
 
                 Button {
@@ -276,7 +276,7 @@ struct ContentView: View {
         } label: {
             Label("Open", systemImage: "plus.circle.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.blue)
         }
     }
 
@@ -287,7 +287,7 @@ struct ContentView: View {
                 Text(info.codecName)
                 Text("•")
                 Text(info.bitDepthLabel)
-                    .foregroundStyle(info.is10Bit ? .orange : .secondary)
+                    .foregroundStyle(info.is10Bit ? .blue : .secondary)
                 Text("•")
                 Text(info.fpsLabel)
             }

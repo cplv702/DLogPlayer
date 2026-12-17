@@ -11,31 +11,47 @@ struct VideoComparisonOverlay: View {
             let lineX = fittedRect.minX + fittedRect.width * CGFloat(splitPosition)
 
             ZStack(alignment: .topLeading) {
+                // Full-frame drag surface so sliding anywhere across the video moves the split bar smoothly
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let normalized = (value.location.x - fittedRect.minX) / max(1, fittedRect.width)
+                                splitPosition = max(0.0, min(1.0, Double(normalized)))
+                            }
+                    )
+
                 // Labels at top of the fitted video frame
                 HStack {
-                    badge("ORIGINAL")
+                    if splitPosition > 0.12 {
+                        badge("ORIGINAL")
+                    }
                     Spacer()
-                    badge("GRADED")
+                    if splitPosition < 0.88 {
+                        badge("GRADED")
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
                 .frame(width: fittedRect.width)
                 .position(x: fittedRect.midX, y: fittedRect.minY + 20)
+                .allowsHitTesting(false)
 
                 // Vertical wipe line + draggable grip
                 ZStack {
                     Rectangle()
-                        .fill(Color.white.opacity(0.9))
+                        .fill(Color.white.opacity(0.92))
                         .frame(width: 2, height: fittedRect.height)
                         .shadow(color: .black.opacity(0.6), radius: 2)
 
                     Circle()
-                        .fill(Color.orange)
-                        .frame(width: 32, height: 32)
+                        .fill(Color.blue)
+                        .frame(width: 34, height: 34)
                         .overlay(
                             Image(systemName: "arrow.left.and.right")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.black)
+                                .foregroundStyle(.white)
                         )
                         .overlay(
                             Circle()
@@ -43,15 +59,9 @@ struct VideoComparisonOverlay: View {
                         )
                         .shadow(color: .black.opacity(0.5), radius: 4)
                 }
+                .frame(width: 44, height: fittedRect.height)
                 .position(x: lineX, y: fittedRect.midY)
-                .contentShape(Rectangle().size(width: 48, height: fittedRect.height))
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let normalized = (value.location.x - fittedRect.minX) / max(1, fittedRect.width)
-                            splitPosition = max(0.0, min(1.0, Double(normalized)))
-                        }
-                )
+                .allowsHitTesting(false)
             }
         }
     }

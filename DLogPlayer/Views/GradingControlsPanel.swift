@@ -45,14 +45,14 @@ struct GradingControlsPanel: View {
                         .padding(.horizontal, 4)
                         .padding(.vertical, 8)
                         .background(
-                            isSelected ? Color.orange.opacity(0.22) : Color.white.opacity(0.05),
+                            isSelected ? Color.blue.opacity(0.22) : Color.white.opacity(0.05),
                             in: RoundedRectangle(cornerRadius: 8)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 8)
-                                .stroke(isSelected ? Color.orange : Color.clear, lineWidth: 1)
+                                .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
                         )
-                        .foregroundStyle(isSelected ? .orange : .secondary)
+                        .foregroundStyle(isSelected ? .blue : .secondary)
                     }
                     .buttonStyle(.plain)
                 }

@@ -12,7 +12,7 @@ struct SCurveEditorView: View {
             HStack {
                 Toggle("S-Curve", isOn: $isEnabled)
                     .font(.subheadline.weight(.semibold))
-                    .tint(.orange)
+                    .tint(.blue)
 
                 Spacer()
 
@@ -20,10 +20,10 @@ struct SCurveEditorView: View {
                    let pt = points.first(where: { $0.id == activeID }) {
                     Text(String(format: "In %.0f%%  Out %.0f%%", pt.x * 100, pt.y * 100))
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.blue)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.15), in: Capsule())
+                        .background(Color.blue.opacity(0.15), in: Capsule())
                 }
 
                 Button("Reset") {
@@ -47,14 +47,14 @@ struct SCurveEditorView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(
-                                    isSelected ? Color.orange.opacity(0.25) : Color.white.opacity(0.08),
+                                    isSelected ? Color.blue.opacity(0.25) : Color.white.opacity(0.08),
                                     in: Capsule()
                                 )
                                 .overlay(
                                     Capsule()
-                                        .stroke(isSelected ? Color.orange : Color.clear, lineWidth: 1)
+                                        .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
                                 )
-                                .foregroundStyle(isSelected ? .orange : .primary)
+                                .foregroundStyle(isSelected ? .blue : .primary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -82,7 +82,7 @@ struct SCurveEditorView: View {
                         let pos = viewPosition(for: point, in: size)
                         let isActive = activePointID == point.id
                         Circle()
-                            .fill(isActive ? Color.orange : Color.white)
+                            .fill(isActive ? Color.blue : Color.white)
                             .frame(width: isActive ? 18 : 14, height: isActive ? 18 : 14)
                             .overlay(
                                 Circle()
@@ -208,7 +208,7 @@ struct SCurveEditorView: View {
                 path.addLine(to: pt)
             }
         }
-        context.stroke(path, with: .color(.orange), lineWidth: 2.2)
+        context.stroke(path, with: .color(.blue), lineWidth: 2.2)
     }
 
     private func evaluateCatmullRom(at x: Double, points: [CurvePoint]) -> Double {

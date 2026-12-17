@@ -4,8 +4,16 @@ import simd
 enum BuiltInLUTGenerator {
     static let builtInConversionItems: [LUTItem] = [
         LUTItem(
+            id: "builtin.dji_official_dlogm_to_709",
+            name: "DJI Mini 4 Pro D-Log M → Rec.709",
+            subtitle: "Official DJI D-Log M 33³ .cube",
+            category: .conversion709,
+            source: .builtIn(id: "builtin.dji_official_dlogm_to_709"),
+            dimension: 33
+        ),
+        LUTItem(
             id: "builtin.dlogm_to_709",
-            name: "DJI D-Log M → Rec.709",
+            name: "DJI D-Log M → Rec.709 (Curve)",
             subtitle: "10-bit Mavic / Air / Mini / Osmo Curve",
             category: .conversion709,
             source: .builtIn(id: "builtin.dlogm_to_709"),
@@ -106,14 +114,21 @@ enum BuiltInLUTGenerator {
     }()
 
     static func generateLUT(id: String) -> ParsedCubeLUT? {
+        if id == "builtin.dji_official_dlogm_to_709" {
+            if let url = Bundle.main.url(forResource: "DJI_DLogM_to_Rec709", withExtension: "cube"),
+               let parsed = try? CubeLUTParser.parse(url: url) {
+                return parsed
+            }
+        }
+
         let dim = 33
         let transform: (SIMD3<Float>) -> SIMD3<Float>
 
         switch id {
+        case "builtin.dji_official_dlogm_to_709", "builtin.dlogm_to_709":
+            transform = dLogMToRec709
         case "builtin.dlog_to_709":
             transform = dLogToRec709
-        case "builtin.dlogm_to_709":
-            transform = dLogMToRec709
         case "builtin.slog3_sgamut3cine_to_709":
             transform = sLog3SGamut3CineToRec709
         case "builtin.slog3_sgamut3_to_709":

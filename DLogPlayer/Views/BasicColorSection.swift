@@ -84,13 +84,13 @@ struct GradingSliderRow: View {
                 Spacer()
                 Text(valueText)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(abs(value - defaultValue) > 0.005 ? .orange : .secondary)
+                    .foregroundStyle(abs(value - defaultValue) > 0.005 ? .blue : .secondary)
                     .onTapGesture(count: 2) {
                         value = defaultValue
                     }
             }
             Slider(value: $value, in: range)
-                .tint(.orange)
+                .tint(.blue)
         }
     }
 }

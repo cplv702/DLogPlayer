@@ -44,7 +44,7 @@ struct ExportSheetView: View {
                     Section("Rendering Rec.709 Master") {
                         VStack(alignment: .leading, spacing: 8) {
                             ProgressView(value: exporter.progress)
-                                .tint(.orange)
+                                .tint(.blue)
                             HStack {
                                 Text("Processing frames on GPU…")
                                     .font(.caption)
@@ -67,7 +67,7 @@ struct ExportSheetView: View {
                                 exporter.savedToPhotos ? "Saved to Photos" : "Save to Photos Library",
                                 systemImage: exporter.savedToPhotos ? "checkmark.circle.fill" : "photo.on.rectangle"
                             )
-                            .foregroundStyle(exporter.savedToPhotos ? .green : .orange)
+                            .foregroundStyle(exporter.savedToPhotos ? .green : .blue)
                         }
                         .disabled(exporter.savedToPhotos)
 
