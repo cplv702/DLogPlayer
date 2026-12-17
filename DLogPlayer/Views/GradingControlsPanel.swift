@@ -1,0 +1,103 @@
+import SwiftUI
+
+enum GradingTab: String, CaseIterable, Identifiable {
+    case conversion = "709 LUT"
+    case creative = "Creative"
+    case color = "Color"
+    case sCurve = "S-Curve"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .conversion: return "camera.filters"
+        case .creative: return "wand.and.stars"
+        case .color: return "slider.horizontal.3"
+        case .sCurve: return "point.topleft.down.to.point.bottomright.curvepath"
+        }
+    }
+}
+
+struct GradingControlsPanel: View {
+    @Binding var settings: GradingSettings
+    @ObservedObject var lutStore: LUTLibraryStore
+    @Binding var activeTab: GradingTab
+    var onRequestCubeImport: (LUTCategory) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Tab Bar
+            HStack(spacing: 6) {
+                ForEach(GradingTab.allCases) { tab in
+                    let isSelected = activeTab == tab
+                    Button {
+                        activeTab = tab
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: tab.icon)
+                                .font(.caption)
+                            Text(tab.rawValue)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            isSelected ? Color.orange.opacity(0.22) : Color.white.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(isSelected ? Color.orange : Color.clear, lineWidth: 1)
+                        )
+                        .foregroundStyle(isSelected ? .orange : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+
+            Divider().overlay(Color.white.opacity(0.08))
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    switch activeTab {
+                    case .conversion:
+                        LUTSelectorSection(
+                            title: "Rec.709 Conversion LUT",
+                            emptyOptionTitle: "Bypass (Original Log)",
+                            category: .conversion709,
+                            items: lutStore.conversionLUTs,
+                            selectedLUTId: $settings.selectedConversionLUTId,
+                            intensity: $settings.conversionIntensity,
+                            onImportTapped: { onRequestCubeImport(.conversion709) },
+                            onDeleteCustomLUT: { lutStore.deleteCustomLUT($0) }
+                        )
+                    case .creative:
+                        LUTSelectorSection(
+                            title: "Creative Look LUT",
+                            emptyOptionTitle: "None",
+                            category: .creative,
+                            items: lutStore.creativeLUTs,
+                            selectedLUTId: $settings.selectedCreativeLUTId,
+                            intensity: $settings.creativeIntensity,
+                            onImportTapped: { onRequestCubeImport(.creative) },
+                            onDeleteCustomLUT: { lutStore.deleteCustomLUT($0) }
+                        )
+                    case .color:
+                        BasicColorSection(settings: $settings)
+                    case .sCurve:
+                        SCurveEditorView(
+                            points: $settings.sCurvePoints,
+                            isEnabled: $settings.isSCurveEnabled,
+                            onReset: { settings.resetSCurve() }
+                        )
+                    }
+                }
+                .padding(14)
+            }
+        }
+        .background(Color(white: 0.08))
+    }
+}
