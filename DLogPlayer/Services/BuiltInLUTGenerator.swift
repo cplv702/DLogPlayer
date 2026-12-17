@@ -4,19 +4,19 @@ import simd
 enum BuiltInLUTGenerator {
     static let builtInConversionItems: [LUTItem] = [
         LUTItem(
-            id: "builtin.dlog_to_709",
-            name: "DJI D-Log → Rec.709",
-            subtitle: "Official D-Log OETF + D-Gamut Matrix",
-            category: .conversion709,
-            source: .builtIn(id: "builtin.dlog_to_709"),
-            dimension: 33
-        ),
-        LUTItem(
             id: "builtin.dlogm_to_709",
             name: "DJI D-Log M → Rec.709",
             subtitle: "10-bit Mavic / Air / Mini / Osmo Curve",
             category: .conversion709,
             source: .builtIn(id: "builtin.dlogm_to_709"),
+            dimension: 33
+        ),
+        LUTItem(
+            id: "builtin.dlog_to_709",
+            name: "DJI D-Log → Rec.709",
+            subtitle: "Official D-Log OETF + D-Gamut Matrix",
+            category: .conversion709,
+            source: .builtIn(id: "builtin.dlog_to_709"),
             dimension: 33
         ),
         LUTItem(
@@ -198,13 +198,12 @@ enum BuiltInLUTGenerator {
     // MARK: - DJI D-Log M -> Rec.709 (Empirical 10-bit Log-M Recovery)
 
     private static func dLogMToRec709(_ rgb: SIMD3<Float>) -> SIMD3<Float> {
-        // D-Log M encodes ~10-bit mild log with raised black toe (~0.068) and compressed highlight shoulder (~0.93)
+        // D-Log M encodes 10-bit mild log with raised black toe (~0.062) and compressed highlight shoulder (~0.957).
+        // Map normalized log range into ~3.2x linear headroom so 18% gray (~0.39) lands near 0.41 Rec.709
+        // and peak highlights roll smoothly all the way to 1.0 white.
         func decodeLogMChannel(_ x: Float) -> Float {
-            let norm = max(0.0, min(1.0, (x - 0.062) / 0.875))
-            // Smooth log-to-linear expansion
-            let linear = (powf(10.0, norm * 1.18) - 1.0) / (powf(10.0, 1.18) - 1.0)
-            // Apply mild S-shoulder for natural Rec.709 midtone contrast
-            return linear
+            let norm = max(0.0, min(1.0, (x - 0.062) / 0.895))
+            return ((powf(10.0, norm * 1.65) - 1.0) / (powf(10.0, 1.65) - 1.0)) * 3.2
         }
 
         let lin = SIMD3<Float>(
@@ -213,17 +212,18 @@ enum BuiltInLUTGenerator {
             decodeLogMChannel(rgb.z)
         )
 
-        // D-Log M uses wider-than-709 chroma compression; restore natural saturation & warm/green balance
+        // D-Log M uses wider-than-709 chroma compression; restore natural saturation
         let luma = dot(lin, SIMD3<Float>(0.2126, 0.7152, 0.0722))
-        let satGain: Float = 1.38
+        let satGain: Float = 1.32
         var saturated = SIMD3<Float>(repeating: luma) + (lin - SIMD3<Float>(repeating: luma)) * satGain
         saturated = simd_max(saturated, SIMD3<Float>(repeating: 0.0))
 
-        // Highlight roll-off and Rec.709 OETF
+        // Highlight roll-off (whitePoint = 3.2 -> maps peak 3.2 cleanly to 1.0) and Rec.709 OETF
+        let invW2: Float = 1.0 / (3.2 * 3.2)
         let rolled = SIMD3<Float>(
-            rolloff(saturated.x * 1.18, invW2: 1.0 / 36.0),
-            rolloff(saturated.y * 1.18, invW2: 1.0 / 36.0),
-            rolloff(saturated.z * 1.18, invW2: 1.0 / 36.0)
+            rolloff(saturated.x, invW2: invW2),
+            rolloff(saturated.y, invW2: invW2),
+            rolloff(saturated.z, invW2: invW2)
         )
 
         return SIMD3<Float>(

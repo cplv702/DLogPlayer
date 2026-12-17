@@ -283,7 +283,7 @@ struct ContentView: View {
     @ViewBuilder
     private var headerStatusBadge: some View {
         if let info = playerController.assetInfo {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Text(info.codecName)
                 Text("•")
                 Text(info.bitDepthLabel)
@@ -292,8 +292,10 @@ struct ContentView: View {
                 Text(info.fpsLabel)
             }
             .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(Color.white.opacity(0.08), in: Capsule())
         } else {

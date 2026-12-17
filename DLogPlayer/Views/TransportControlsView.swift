@@ -36,7 +36,7 @@ struct TransportControlsView: View {
             }
 
             // Playback + Comparison Action Row
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Button {
                     controller.stepFrame(forward: false)
                 } label: {
@@ -81,6 +81,8 @@ struct TransportControlsView: View {
                 } label: {
                     Label("Split", systemImage: "rectangle.split.2x1")
                         .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
@@ -97,6 +99,8 @@ struct TransportControlsView: View {
                 } label: {
                     Text(controller.settings.isBypassed ? "Original" : "Bypass")
                         .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(

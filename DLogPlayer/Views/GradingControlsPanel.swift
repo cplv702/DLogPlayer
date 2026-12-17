@@ -33,13 +33,16 @@ struct GradingControlsPanel: View {
                     Button {
                         activeTab = tab
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: tab.icon)
-                                .font(.caption)
+                                .font(.caption2)
                             Text(tab.rawValue)
                                 .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                         .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 4)
                         .padding(.vertical, 8)
                         .background(
                             isSelected ? Color.orange.opacity(0.22) : Color.white.opacity(0.05),

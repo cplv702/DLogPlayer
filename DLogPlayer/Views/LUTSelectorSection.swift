@@ -15,6 +15,8 @@ struct LUTSelectorSection: View {
             HStack {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer()
                 Button {
                     onImportTapped()

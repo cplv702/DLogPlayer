@@ -65,7 +65,7 @@ enum SCurvePreset: String, CaseIterable, Identifiable {
 
 struct GradingSettings: Equatable, Codable {
     // 709 Conversion Stage
-    var selectedConversionLUTId: String? = "builtin.dlog_to_709"
+    var selectedConversionLUTId: String? = "builtin.dlogm_to_709"
     var conversionIntensity: Double = 1.0
 
     // Basic Color Controls
@@ -111,7 +111,7 @@ struct GradingSettings: Equatable, Codable {
     }
 
     mutating func resetAll() {
-        selectedConversionLUTId = "builtin.dlog_to_709"
+        selectedConversionLUTId = "builtin.dlogm_to_709"
         conversionIntensity = 1.0
         resetColorControls()
         resetSCurve()

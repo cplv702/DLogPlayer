@@ -24,8 +24,6 @@ targets:
       - path: DLogPlayer
         excludes:
           - "**/*.md"
-    info:
-      path: DLogPlayer/App/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dlogplayer.app

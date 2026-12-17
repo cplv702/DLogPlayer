@@ -66,7 +66,7 @@ final class MetalVideoRenderer: NSObject, MTKViewDelegate {
                 commandBuffer: commandBuffer,
                 mtlTextureProvider: { drawable.texture }
             )
-            destination.isFlipped = false
+            destination.isFlipped = true
 
             do {
                 try ciContext.startTask(toRender: composited, from: destinationBounds, to: destination, at: .zero)
