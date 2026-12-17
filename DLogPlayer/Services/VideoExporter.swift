@@ -160,8 +160,8 @@ final class VideoExporter: ObservableObject {
         videoComposition.renderSize = renderSize
         videoComposition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(round(nominalFPS)))
         videoComposition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-        videoComposition.colorTransferFunction = AVVideoColorTransferFunction_ITU_R_709_2
-        videoComposition.colorYCbCrMatrix = AVVideoColorYCbCrMatrix_ITU_R_709_2
+        videoComposition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        videoComposition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
 
         let outURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("DLogPlayer_Export_\(UUID().uuidString.prefix(8)).mov")

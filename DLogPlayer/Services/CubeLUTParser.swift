@@ -23,7 +23,7 @@ enum CubeLUTError: LocalizedError {
 
 enum CubeLUTParser {
     static func parse(url: URL) throws -> ParsedCubeLUT {
-        guard let content = try? String(contentsOf: url, encoding: .utf8)
+        guard let content = (try? String(contentsOf: url, encoding: .utf8))
                 ?? (try? String(contentsOf: url, encoding: .ascii)) else {
             throw CubeLUTError.unreadableFile
         }

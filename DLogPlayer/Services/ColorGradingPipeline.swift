@@ -2,8 +2,9 @@ import Foundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Metal
+import simd
 
-final class ColorGradingPipeline {
+final class ColorGradingPipeline: @unchecked Sendable {
     let metalDevice: MTLDevice
     let ciContext: CIContext
 
