@@ -35,8 +35,8 @@ struct TransportControlsView: View {
                     .frame(width: 44, alignment: .trailing)
             }
 
-            // Playback + Comparison Action Row
-            HStack(spacing: 10) {
+            // Playback + Comparison & Monitor Action Row
+            HStack(spacing: 8) {
                 Button {
                     controller.stepFrame(forward: false)
                 } label: {
@@ -49,7 +49,7 @@ struct TransportControlsView: View {
                     controller.togglePlayPause()
                 } label: {
                     Image(systemName: controller.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 30))
+                        .font(.system(size: 28))
                         .foregroundStyle(.blue)
                 }
                 .disabled(controller.assetInfo == nil)
@@ -66,11 +66,51 @@ struct TransportControlsView: View {
                     controller.toggleLoop()
                 } label: {
                     Image(systemName: "repeat")
-                        .font(.callout)
+                        .font(.subheadline)
                         .foregroundStyle(controller.isLooping ? .blue : .secondary)
                 }
 
-                Spacer()
+                Button {
+                    controller.toggleMute()
+                } label: {
+                    Image(systemName: controller.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(controller.isMuted ? .red : .secondary)
+                }
+
+                Spacer(minLength: 4)
+
+                // Live Histogram toggle
+                Button {
+                    controller.toggleHistogram()
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            controller.isHistogramVisible ? Color.blue.opacity(0.24) : Color.white.opacity(0.08),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(controller.isHistogramVisible ? .blue : .primary)
+                }
+                .buttonStyle(.plain)
+
+                // Clipping Zebras toggle
+                Button {
+                    controller.toggleZebras()
+                } label: {
+                    Text("Z")
+                        .font(.caption.weight(.heavy))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            controller.isZebraEnabled ? Color.red.opacity(0.28) : Color.white.opacity(0.08),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(controller.isZebraEnabled ? .red : .primary)
+                }
+                .buttonStyle(.plain)
 
                 // Split-screen wipe toggle
                 Button {
@@ -83,7 +123,7 @@ struct TransportControlsView: View {
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .background(
                             controller.settings.isSplitScreenEnabled ? Color.blue.opacity(0.24) : Color.white.opacity(0.08),
@@ -101,7 +141,7 @@ struct TransportControlsView: View {
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .background(
                             controller.settings.isBypassed ? Color.red.opacity(0.28) : Color.white.opacity(0.08),

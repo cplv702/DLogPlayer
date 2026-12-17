@@ -25,6 +25,22 @@ struct BasicColorSection: View {
             )
 
             GradingSliderRow(
+                title: "Highlights",
+                valueText: String(format: "%+.0f%%", settings.highlights * 100),
+                value: $settings.highlights,
+                range: -1.0...1.0,
+                defaultValue: 0.0
+            )
+
+            GradingSliderRow(
+                title: "Shadows",
+                valueText: String(format: "%+.0f%%", settings.shadows * 100),
+                value: $settings.shadows,
+                range: -1.0...1.0,
+                defaultValue: 0.0
+            )
+
+            GradingSliderRow(
                 title: "Contrast",
                 valueText: String(format: "%.2f", settings.contrast),
                 value: $settings.contrast,

@@ -1,10 +1,11 @@
 import SwiftUI
 
 enum GradingTab: String, CaseIterable, Identifiable {
-    case conversion = "709 LUT"
-    case creative = "Creative"
+    case conversion = "709"
+    case creative = "Look"
     case color = "Color"
-    case sCurve = "S-Curve"
+    case sCurve = "Curve"
+    case presets = "Presets"
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ enum GradingTab: String, CaseIterable, Identifiable {
         case .creative: return "wand.and.stars"
         case .color: return "slider.horizontal.3"
         case .sCurve: return "point.topleft.down.to.point.bottomright.curvepath"
+        case .presets: return "bookmark.fill"
         }
     }
 }
@@ -21,6 +23,7 @@ enum GradingTab: String, CaseIterable, Identifiable {
 struct GradingControlsPanel: View {
     @Binding var settings: GradingSettings
     @ObservedObject var lutStore: LUTLibraryStore
+    @ObservedObject var presetStore: GradingPresetStore
     @Binding var activeTab: GradingTab
     var onRequestCubeImport: (LUTCategory) -> Void
 
@@ -95,6 +98,12 @@ struct GradingControlsPanel: View {
                             points: $settings.sCurvePoints,
                             isEnabled: $settings.isSCurveEnabled,
                             onReset: { settings.resetSCurve() }
+                        )
+                    case .presets:
+                        PresetsSectionView(
+                            settings: $settings,
+                            presetStore: presetStore,
+                            lutStore: lutStore
                         )
                     }
                 }

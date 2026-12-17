@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var lutStore: LUTLibraryStore
+    @StateObject private var presetStore = GradingPresetStore()
     @StateObject private var playerController: VideoPlayerController
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -17,6 +18,11 @@ struct ContentView: View {
     @State private var isShowingExportSheet = false
     @State private var isPanelCollapsedInLandscape = false
     @State private var alertMessage: String?
+
+    @State private var zoomScale: CGFloat = 1.0
+    @State private var liveZoomMultiplier: CGFloat = 1.0
+    @State private var panOffset: CGSize = .zero
+    @State private var lastPanOffset: CGSize = .zero
 
     init() {
         let store = LUTLibraryStore()
@@ -41,6 +47,7 @@ struct ContentView: View {
                             GradingControlsPanel(
                                 settings: $playerController.settings,
                                 lutStore: lutStore,
+                                presetStore: presetStore,
                                 activeTab: $activeTab,
                                 onRequestCubeImport: beginCubeImport
                             )
@@ -58,6 +65,7 @@ struct ContentView: View {
                         GradingControlsPanel(
                             settings: $playerController.settings,
                             lutStore: lutStore,
+                            presetStore: presetStore,
                             activeTab: $activeTab,
                             onRequestCubeImport: beginCubeImport
                         )
@@ -112,6 +120,7 @@ struct ContentView: View {
         )
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
+            resetZoom()
             Task {
                 await playerController.loadFromPhotosPicker(newItem)
             }
@@ -124,6 +133,7 @@ struct ContentView: View {
             switch result {
             case .success(let urls):
                 if let url = urls.first {
+                    resetZoom()
                     Task { await playerController.loadFromFilesApp(url) }
                 }
             case .failure(let error):
@@ -168,49 +178,151 @@ struct ContentView: View {
         }
     }
 
+    private var effectiveZoom: CGFloat {
+        max(1.0, min(5.0, zoomScale * liveZoomMultiplier))
+    }
+
+    private func resetZoom() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            zoomScale = 1.0
+            liveZoomMultiplier = 1.0
+            panOffset = .zero
+            lastPanOffset = .zero
+        }
+    }
+
+    private func clampedPan(_ offset: CGSize, in size: CGSize, scale: CGFloat) -> CGSize {
+        let maxX = max(0, size.width * (scale - 1.0) * 0.5)
+        let maxY = max(0, size.height * (scale - 1.0) * 0.5)
+        return CGSize(
+            width: max(-maxX, min(maxX, offset.width)),
+            height: max(-maxY, min(maxY, offset.height))
+        )
+    }
+
     private var playerStageView: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Color(white: 0.04)
+            GeometryReader { stageGeo in
+                ZStack {
+                    Color(white: 0.04)
 
-                if playerController.assetInfo != nil {
-                    MetalVideoView(playerController: playerController)
+                    if playerController.assetInfo != nil {
+                        ZStack {
+                            MetalVideoView(playerController: playerController)
 
-                    if playerController.settings.isSplitScreenEnabled && !playerController.settings.isBypassed {
-                        VideoComparisonOverlay(
-                            splitPosition: $playerController.settings.splitPosition,
-                            videoSize: videoAspectSize
+                            if playerController.settings.isSplitScreenEnabled && !playerController.settings.isBypassed {
+                                VideoComparisonOverlay(
+                                    splitPosition: $playerController.settings.splitPosition,
+                                    videoSize: videoAspectSize,
+                                    isZoomed: effectiveZoom > 1.02
+                                )
+                            }
+                        }
+                        .scaleEffect(effectiveZoom)
+                        .offset(panOffset)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 2)
+                                .onChanged { value in
+                                    guard effectiveZoom > 1.02 else { return }
+                                    let proposed = CGSize(
+                                        width: lastPanOffset.width + value.translation.width,
+                                        height: lastPanOffset.height + value.translation.height
+                                    )
+                                    panOffset = clampedPan(proposed, in: stageGeo.size, scale: effectiveZoom)
+                                }
+                                .onEnded { _ in
+                                    lastPanOffset = panOffset
+                                }
                         )
-                    }
+                        .simultaneousGesture(
+                            MagnificationGesture()
+                                .onChanged { value in
+                                    liveZoomMultiplier = value
+                                    panOffset = clampedPan(panOffset, in: stageGeo.size, scale: effectiveZoom)
+                                }
+                                .onEnded { value in
+                                    let next = max(1.0, min(5.0, zoomScale * value))
+                                    zoomScale = next
+                                    liveZoomMultiplier = 1.0
+                                    if next <= 1.02 {
+                                        resetZoom()
+                                    } else {
+                                        panOffset = clampedPan(panOffset, in: stageGeo.size, scale: next)
+                                        lastPanOffset = panOffset
+                                    }
+                                }
+                        )
+                        .onTapGesture(count: 2) {
+                            if effectiveZoom > 1.05 {
+                                resetZoom()
+                            } else {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    zoomScale = 2.5
+                                    liveZoomMultiplier = 1.0
+                                }
+                            }
+                        }
 
-                    if playerController.settings.isBypassed {
+                        // Monitor status overlays (Bypass, Zebras, Zoom, Histogram)
                         VStack {
-                            HStack {
-                                Text("ORIGINAL LOG (BYPASS)")
-                                    .font(.caption2.weight(.bold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(Color.red.opacity(0.85), in: Capsule())
-                                    .foregroundStyle(.white)
+                            HStack(spacing: 6) {
+                                if playerController.settings.isBypassed {
+                                    Text("ORIGINAL LOG (BYPASS)")
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Color.red.opacity(0.85), in: Capsule())
+                                        .foregroundStyle(.white)
+                                }
+                                if playerController.isZebraEnabled {
+                                    Text("ZEBRAS 96%+")
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color.red.opacity(0.80), in: Capsule())
+                                        .foregroundStyle(.white)
+                                }
                                 Spacer()
+                                if effectiveZoom > 1.02 {
+                                    Button {
+                                        resetZoom()
+                                    } label: {
+                                        Text(String(format: "%.1f× Reset", effectiveZoom))
+                                            .font(.caption2.weight(.bold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .foregroundStyle(.white)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                             Spacer()
+                            if playerController.isHistogramVisible {
+                                HStack {
+                                    HistogramOverlayView(histogram: playerController.histogram)
+                                    Spacer()
+                                }
+                            }
                         }
                         .padding(10)
+                        .allowsHitTesting(effectiveZoom > 1.02)
+                    } else {
+                        emptyVideoPlaceholder
                     }
-                } else {
-                    emptyVideoPlaceholder
-                }
 
-                if playerController.isLoadingVideo {
-                    ZStack {
-                        Color.black.opacity(0.55)
-                        ProgressView("Loading 10-bit footage…")
-                            .tint(.blue)
-                            .padding()
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    if playerController.isLoadingVideo {
+                        ZStack {
+                            Color.black.opacity(0.55)
+                            ProgressView("Loading 10-bit footage…")
+                                .tint(.blue)
+                                .padding()
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        }
                     }
                 }
+                .clipped()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 

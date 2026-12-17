@@ -8,6 +8,16 @@ struct ExportSheetView: View {
     @StateObject private var exporter = VideoExporter()
 
     @State private var selectedCodec: ExportCodecOption = .hevc10Bit
+    @State private var trimStart: Double = 0
+    @State private var trimEnd: Double = 0
+
+    private var clipDuration: Double {
+        max(0.1, controller.duration)
+    }
+
+    private var isTrimmed: Bool {
+        controller.duration > 0.25 && (trimStart > 0.05 || trimEnd < controller.duration - 0.05)
+    }
 
     var body: some View {
         NavigationStack {
@@ -26,6 +36,61 @@ struct ExportSheetView: View {
                     }
                     .pickerStyle(.inline)
                     .disabled(exporter.isExporting)
+                }
+
+                Section("Trim In / Out") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("In: \(formatTime(trimStart))")
+                                .font(.caption.monospacedDigit())
+                            Spacer()
+                            Button("Use Playhead") {
+                                trimStart = min(controller.currentTime, max(0, trimEnd - 0.25))
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .disabled(exporter.isExporting)
+                        }
+                        Slider(
+                            value: $trimStart,
+                            in: 0...max(0.05, trimEnd - 0.25)
+                        )
+                        .tint(.blue)
+                        .disabled(exporter.isExporting || controller.duration <= 0.3)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Out: \(formatTime(trimEnd))")
+                                .font(.caption.monospacedDigit())
+                            Spacer()
+                            Button("Use Playhead") {
+                                trimEnd = max(controller.currentTime, min(clipDuration, trimStart + 0.25))
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .disabled(exporter.isExporting)
+                        }
+                        Slider(
+                            value: $trimEnd,
+                            in: min(clipDuration - 0.05, trimStart + 0.25)...clipDuration
+                        )
+                        .tint(.blue)
+                        .disabled(exporter.isExporting || controller.duration <= 0.3)
+                    }
+
+                    HStack {
+                        Text("Export Length: \(formatTime(max(0, trimEnd - trimStart)))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if isTrimmed {
+                            Button("Full Clip") {
+                                trimStart = 0
+                                trimEnd = controller.duration
+                            }
+                            .font(.caption.weight(.semibold))
+                            .disabled(exporter.isExporting)
+                        }
+                    }
                 }
 
                 Section("Active Grading Pipeline") {
@@ -100,12 +165,19 @@ struct ExportSheetView: View {
                             guard let asset = controller.currentAsset else { return }
                             let convLUT = lutStore.parsedLUT(for: controller.settings.selectedConversionLUTId)
                             let creativeLUT = lutStore.parsedLUT(for: controller.settings.selectedCreativeLUTId)
+                            let trimmedRange: CMTimeRange? = isTrimmed
+                                ? CMTimeRange(
+                                    start: CMTime(seconds: trimStart, preferredTimescale: 600),
+                                    end: CMTime(seconds: trimEnd, preferredTimescale: 600)
+                                )
+                                : nil
                             exporter.startExport(
                                 asset: asset,
                                 settings: controller.settings,
                                 conversionLUT: convLUT,
                                 creativeLUT: creativeLUT,
-                                codec: selectedCodec
+                                codec: selectedCodec,
+                                timeRange: trimmedRange
                             )
                         }
                         .fontWeight(.semibold)
@@ -115,5 +187,16 @@ struct ExportSheetView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onAppear {
+            trimStart = 0
+            trimEnd = max(0.1, controller.duration)
+        }
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00.0" }
+        let mins = Int(seconds) / 60
+        let rem = seconds - Double(mins * 60)
+        return String(format: "%d:%04.1f", mins, rem)
     }
 }

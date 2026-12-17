@@ -4,6 +4,13 @@ import CoreImage.CIFilterBuiltins
 import Metal
 import simd
 
+struct HistogramData: Equatable {
+    let r: [Float]
+    let g: [Float]
+    let b: [Float]
+    let luma: [Float]
+}
+
 final class ColorGradingPipeline: @unchecked Sendable {
     let metalDevice: MTLDevice
     let ciContext: CIContext
@@ -30,24 +37,33 @@ final class ColorGradingPipeline: @unchecked Sendable {
         to sourceImage: CIImage,
         settings: GradingSettings,
         conversionLUT: ParsedCubeLUT?,
-        creativeLUT: ParsedCubeLUT?
+        creativeLUT: ParsedCubeLUT?,
+        showZebras: Bool = false
     ) -> CIImage {
         if settings.isBypassed {
-            return sourceImage
+            return showZebras ? applyZebraOverlay(to: sourceImage, extent: sourceImage.extent) : sourceImage
         }
 
         let extent = sourceImage.extent
         var current = sourceImage
 
-        // 1. DJI D-Log / D-Log M -> Rec.709 Conversion LUT
+        // 1. DJI / Sony Log -> Rec.709 Conversion LUT
         if let conversionLUT, settings.conversionIntensity > 0.001 {
             let converted = applyCubeLUT(conversionLUT, to: current)
             current = blend(from: current, to: converted, amount: settings.conversionIntensity)
         }
 
-        // 2. Basic Color Grading (Exposure in linearized stops, Temperature/Tint, Contrast/Saturation)
+        // 2. Basic Color Grading (Exposure, Highlights/Shadows, Temp/Tint, Contrast/Saturation)
         if abs(settings.exposure) > 0.001 {
             current = applyExposure(settings.exposure, to: current)
+        }
+
+        if abs(settings.highlights) > 0.001 || abs(settings.shadows) > 0.001 {
+            current = applyHighlightsAndShadows(
+                highlights: settings.highlights,
+                shadows: settings.shadows,
+                to: current
+            )
         }
 
         if abs(settings.temperature) > 0.001 || abs(settings.tint) > 0.001 {
@@ -84,26 +100,99 @@ final class ColorGradingPipeline: @unchecked Sendable {
         current = clampUnitRange(current).cropped(to: extent)
 
         // 5. Before / After Split-Screen Wipe (Left = Original Log, Right = Graded)
+        var output = current
         if settings.isSplitScreenEnabled {
             let clampedSplit = max(0.0, min(1.0, settings.splitPosition))
             if clampedSplit <= 0.001 {
-                return current
+                output = current
+            } else if clampedSplit >= 0.999 {
+                output = sourceImage
+            } else {
+                let splitX = extent.minX + extent.width * clampedSplit
+                let rightRect = CGRect(
+                    x: splitX,
+                    y: extent.minY,
+                    width: extent.maxX - splitX,
+                    height: extent.height
+                )
+                let rightGraded = current.cropped(to: rightRect)
+                output = rightGraded.composited(over: sourceImage)
             }
-            if clampedSplit >= 0.999 {
-                return sourceImage
-            }
-            let splitX = extent.minX + extent.width * clampedSplit
-            let rightRect = CGRect(
-                x: splitX,
-                y: extent.minY,
-                width: extent.maxX - splitX,
-                height: extent.height
-            )
-            let rightGraded = current.cropped(to: rightRect)
-            return rightGraded.composited(over: sourceImage)
         }
 
-        return current
+        if showZebras {
+            output = applyZebraOverlay(to: output, extent: extent)
+        }
+
+        return output
+    }
+
+    func computeHistogram(from image: CIImage, binCount: Int = 64) -> HistogramData? {
+        guard image.extent.width > 0, image.extent.height > 0, binCount > 0 else { return nil }
+
+        // Downsample to ~192px wide for sub-millisecond GPU histogram updates during playback
+        let targetWidth: CGFloat = 192
+        let scale = min(1.0, targetWidth / image.extent.width)
+        let sampled = scale < 0.99
+            ? image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            : image
+
+        let filter = CIFilter.areaHistogram()
+        filter.inputImage = sampled
+        filter.extent = sampled.extent
+        filter.count = binCount
+        filter.scale = 1.0
+        guard let outputImage = filter.outputImage else { return nil }
+
+        let bytesPerPixel = 4 * MemoryLayout<Float>.stride
+        let rowBytes = binCount * bytesPerPixel
+        var rawBytes = [UInt8](repeating: 0, count: rowBytes)
+
+        rawBytes.withUnsafeMutableBytes { ptr in
+            guard let baseAddress = ptr.baseAddress else { return }
+            ciContext.render(
+                outputImage,
+                toBitmap: baseAddress,
+                rowBytes: rowBytes,
+                bounds: CGRect(x: 0, y: 0, width: binCount, height: 1),
+                format: .RGBAf,
+                colorSpace: nil
+            )
+        }
+
+        let floats: [Float] = rawBytes.withUnsafeBytes { ptr in
+            Array(ptr.bindMemory(to: Float.self))
+        }
+        guard floats.count >= binCount * 4 else { return nil }
+
+        var r = [Float](repeating: 0, count: binCount)
+        var g = [Float](repeating: 0, count: binCount)
+        var b = [Float](repeating: 0, count: binCount)
+        var luma = [Float](repeating: 0, count: binCount)
+        var maxVal: Float = 1e-6
+
+        for i in 0..<binCount {
+            let rv = floats[i * 4 + 0]
+            let gv = floats[i * 4 + 1]
+            let bv = floats[i * 4 + 2]
+            let lv = 0.2126 * rv + 0.7152 * gv + 0.0722 * bv
+            r[i] = rv
+            g[i] = gv
+            b[i] = bv
+            luma[i] = lv
+            maxVal = max(maxVal, rv, gv, bv, lv)
+        }
+
+        // Normalize for display (cap extreme single-bin spikes gently so midtones remain readable)
+        let normScale = 1.0 / maxVal
+        for i in 0..<binCount {
+            r[i] = min(1.0, r[i] * normScale)
+            g[i] = min(1.0, g[i] * normScale)
+            b[i] = min(1.0, b[i] * normScale)
+            luma[i] = min(1.0, luma[i] * normScale)
+        }
+
+        return HistogramData(r: r, g: g, b: b, luma: luma)
     }
 
     private func applyCubeLUT(_ lut: ParsedCubeLUT, to image: CIImage) -> CIImage {
@@ -151,6 +240,71 @@ final class ColorGradingPipeline: @unchecked Sendable {
         let toSRGB = CIFilter.linearToSRGBToneCurve()
         toSRGB.inputImage = adjusted
         return toSRGB.outputImage ?? image
+    }
+
+    private func applyHighlightsAndShadows(highlights: Double, shadows: Double, to image: CIImage) -> CIImage {
+        var result = clampUnitRange(image)
+
+        let hs = CIFilter.highlightShadowAdjust()
+        hs.inputImage = result
+        hs.shadowAmount = Float(shadows)
+        // highlightAmount range is 0...1 (1.0 = neutral, lower recovers bright highlights)
+        hs.highlightAmount = highlights < 0 ? Float(max(0.0, 1.0 + highlights)) : 1.0
+        if let out = hs.outputImage {
+            result = out
+        }
+
+        // If user boosts highlights (> 0), apply a gentle upper-tone lift
+        if highlights > 0.001 {
+            let lift = highlights * 0.14
+            let tone = CIFilter.toneCurve()
+            tone.inputImage = clampUnitRange(result)
+            tone.point0 = CGPoint(x: 0.0, y: 0.0)
+            tone.point1 = CGPoint(x: 0.25, y: 0.25)
+            tone.point2 = CGPoint(x: 0.50, y: 0.50 + lift * 0.25)
+            tone.point3 = CGPoint(x: 0.75, y: min(0.98, 0.75 + lift))
+            tone.point4 = CGPoint(x: 1.0, y: 1.0)
+            if let out = tone.outputImage {
+                result = out
+            }
+        }
+
+        return result
+    }
+
+    func applyZebraOverlay(to image: CIImage, extent: CGRect) -> CIImage {
+        // Build clipping mask where Rec.709 luminance >= 0.96 (96%+ IRE)
+        let lumaMaskFilter = CIFilter.colorMatrix()
+        lumaMaskFilter.inputImage = clampUnitRange(image)
+        let lumaGain = CIVector(x: 21.26, y: 71.52, z: 7.22, w: 0)
+        lumaMaskFilter.rVector = lumaGain
+        lumaMaskFilter.gVector = lumaGain
+        lumaMaskFilter.bVector = lumaGain
+        lumaMaskFilter.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
+        lumaMaskFilter.biasVector = CIVector(x: -96.0, y: -96.0, z: -96.0, w: 0)
+
+        guard let rawMask = lumaMaskFilter.outputImage else { return image }
+        let mask = clampUnitRange(rawMask).cropped(to: extent)
+
+        // Diagonal warning stripes scaled cleanly to the video's resolution
+        let stripeWidth = max(4.0, Float(extent.width / 160.0))
+        let stripesFilter = CIFilter.stripesGenerator()
+        stripesFilter.center = CGPoint(x: extent.midX, y: extent.midY)
+        stripesFilter.color0 = CIColor(red: 0.98, green: 0.22, blue: 0.22, alpha: 0.78)
+        stripesFilter.color1 = CIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.15)
+        stripesFilter.width = stripeWidth
+        stripesFilter.sharpness = 0.85
+
+        guard let infiniteStripes = stripesFilter.outputImage else { return image }
+        let rotatedStripes = infiniteStripes
+            .transformed(by: CGAffineTransform(rotationAngle: .pi / 4.0))
+            .cropped(to: extent)
+
+        let blend = CIFilter.blendWithMask()
+        blend.inputImage = rotatedStripes
+        blend.backgroundImage = image
+        blend.maskImage = mask
+        return blend.outputImage?.cropped(to: extent) ?? image
     }
 
     private func applyTemperatureAndTint(temperature: Double, tint: Double, to image: CIImage) -> CIImage {

@@ -4,6 +4,7 @@ import AVFoundation
 struct VideoComparisonOverlay: View {
     @Binding var splitPosition: Double
     let videoSize: CGSize?
+    var isZoomed: Bool = false
 
     var body: some View {
         GeometryReader { geo in
@@ -11,16 +12,18 @@ struct VideoComparisonOverlay: View {
             let lineX = fittedRect.minX + fittedRect.width * CGFloat(splitPosition)
 
             ZStack(alignment: .topLeading) {
-                // Full-frame drag surface so sliding anywhere across the video moves the split bar smoothly
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let normalized = (value.location.x - fittedRect.minX) / max(1, fittedRect.width)
-                                splitPosition = max(0.0, min(1.0, Double(normalized)))
-                            }
-                    )
+                if !isZoomed {
+                    // Full-frame drag surface at 1x so sliding anywhere across the video moves the split bar smoothly
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    let normalized = (value.location.x - fittedRect.minX) / max(1, fittedRect.width)
+                                    splitPosition = max(0.0, min(1.0, Double(normalized)))
+                                }
+                        )
+                }
 
                 // Labels at top of the fitted video frame
                 HStack {
@@ -59,10 +62,19 @@ struct VideoComparisonOverlay: View {
                         )
                         .shadow(color: .black.opacity(0.5), radius: 4)
                 }
-                .frame(width: 44, height: fittedRect.height)
+                .frame(width: 48, height: fittedRect.height)
+                .contentShape(Rectangle())
                 .position(x: lineX, y: fittedRect.midY)
-                .allowsHitTesting(false)
+                .allowsHitTesting(isZoomed)
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .named("comparisonStage"))
+                        .onChanged { value in
+                            let normalized = (value.location.x - fittedRect.minX) / max(1, fittedRect.width)
+                            splitPosition = max(0.0, min(1.0, Double(normalized)))
+                        }
+                )
             }
+            .coordinateSpace(name: "comparisonStage")
         }
     }
 

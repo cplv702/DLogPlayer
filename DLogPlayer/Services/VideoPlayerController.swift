@@ -28,13 +28,32 @@ struct ImportedMovieFile: Transferable {
 
 @MainActor
 final class VideoPlayerController: ObservableObject {
-    @Published var settings = GradingSettings() {
-        didSet { requestFrameRender() }
+    @Published var settings: GradingSettings {
+        didSet {
+            requestFrameRender(forceHistogram: true)
+            schedulePersistSettings()
+        }
     }
     @Published private(set) var assetInfo: VideoAssetInfo?
     @Published private(set) var currentAsset: AVURLAsset?
     @Published private(set) var isPlaying = false
     @Published private(set) var isLooping = true
+    @Published var isMuted = false {
+        didSet { player?.isMuted = isMuted }
+    }
+    @Published var isZebraEnabled = false {
+        didSet { requestFrameRender() }
+    }
+    @Published var isHistogramVisible = false {
+        didSet {
+            if isHistogramVisible {
+                requestFrameRender(forceHistogram: true)
+            } else {
+                histogram = nil
+            }
+        }
+    }
+    @Published private(set) var histogram: HistogramData?
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var isLoadingVideo = false
@@ -55,11 +74,24 @@ final class VideoPlayerController: ObservableObject {
     private var lastPixelBuffer: CVPixelBuffer?
     private var videoOrientation: CGImagePropertyOrientation = .up
     private var needsRender = false
+    private var forceHistogramUpdate = false
+    private var lastHistogramTime: CFTimeInterval = 0
     private var isScrubbing = false
     private var temporaryVideoURL: URL?
+    private var persistTask: Task<Void, Never>?
 
     init(lutStore: LUTLibraryStore) {
         self.lutStore = lutStore
+        var loaded = GradingPresetStore.loadLastSettings()
+        if let convId = loaded.selectedConversionLUTId, lutStore.lutItem(for: convId) == nil {
+            loaded.selectedConversionLUTId = "builtin.dji_official_dlogm_to_709"
+        }
+        if let creativeId = loaded.selectedCreativeLUTId, lutStore.lutItem(for: creativeId) == nil {
+            loaded.selectedCreativeLUTId = nil
+        }
+        // Always start monitor comparison switches off cleanly
+        loaded.isBypassed = false
+        self.settings = loaded
     }
 
     deinit {
@@ -142,6 +174,36 @@ final class VideoPlayerController: ObservableObject {
         isLooping.toggle()
     }
 
+    func toggleMute() {
+        isMuted.toggle()
+    }
+
+    func toggleZebras() {
+        isZebraEnabled.toggle()
+    }
+
+    func toggleHistogram() {
+        isHistogramVisible.toggle()
+    }
+
+    func requestFrameRender(forceHistogram: Bool = false) {
+        needsRender = true
+        if forceHistogram {
+            forceHistogramUpdate = true
+        }
+        renderCachedFrameIfNeeded()
+    }
+
+    private func schedulePersistSettings() {
+        persistTask?.cancel()
+        let snapshot = settings
+        persistTask = Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            GradingPresetStore.saveLastSettings(snapshot)
+        }
+    }
+
     func beginScrubbing() {
         isScrubbing = true
         if isPlaying {
@@ -182,11 +244,6 @@ final class VideoPlayerController: ObservableObject {
         seek(to: currentTime + (forward ? step : -step))
     }
 
-    func requestFrameRender() {
-        needsRender = true
-        renderCachedFrameIfNeeded()
-    }
-
     // MARK: - Private Setup & Rendering
 
     private func loadVideo(url: URL, displayName: String) async {
@@ -214,6 +271,7 @@ final class VideoPlayerController: ObservableObject {
 
         let avPlayer = AVPlayer(playerItem: item)
         avPlayer.actionAtItemEnd = .none
+        avPlayer.isMuted = isMuted
 
         self.currentAsset = asset
         self.assetInfo = info
@@ -325,10 +383,24 @@ final class VideoPlayerController: ObservableObject {
             to: sourceImage,
             settings: settings,
             conversionLUT: convLUT,
-            creativeLUT: creativeLUT
+            creativeLUT: creativeLUT,
+            showZebras: false
         )
 
-        renderer?.update(image: graded)
+        if isHistogramVisible {
+            let now = CACurrentMediaTime()
+            if !isPlaying || forceHistogramUpdate || (now - lastHistogramTime) >= 0.08 {
+                forceHistogramUpdate = false
+                lastHistogramTime = now
+                histogram = pipeline.computeHistogram(from: graded)
+            }
+        }
+
+        let displayImage = isZebraEnabled
+            ? pipeline.applyZebraOverlay(to: graded, extent: graded.extent)
+            : graded
+
+        renderer?.update(image: displayImage)
         metalView?.setNeedsDisplay()
     }
 

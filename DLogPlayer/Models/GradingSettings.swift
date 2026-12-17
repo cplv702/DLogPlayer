@@ -70,6 +70,8 @@ struct GradingSettings: Equatable, Codable {
 
     // Basic Color Controls
     var exposure: Double = 0.0          // -2.0 ... +2.0 EV
+    var highlights: Double = 0.0        // -1.0 (Recover) ... +1.0 (Boost)
+    var shadows: Double = 0.0           // -1.0 (Deepen) ... +1.0 (Lift)
     var contrast: Double = 1.0          // 0.5 ... 1.5
     var saturation: Double = 1.0        // 0.0 ... 2.0
     var temperature: Double = 0.0       // -1.0 (Cool) ... +1.0 (Warm)
@@ -100,6 +102,8 @@ struct GradingSettings: Equatable, Codable {
 
     mutating func resetColorControls() {
         exposure = 0.0
+        highlights = 0.0
+        shadows = 0.0
         contrast = 1.0
         saturation = 1.0
         temperature = 0.0

@@ -55,6 +55,14 @@ enum BuiltInLUTGenerator {
 
     static let builtInCreativeItems: [LUTItem] = [
         LUTItem(
+            id: "builtin.creative.cinematic_10",
+            name: "Cinematic 10",
+            subtitle: "Bundled 17³ creative look .cube",
+            category: .creative,
+            source: .builtIn(id: "builtin.creative.cinematic_10"),
+            dimension: 17
+        ),
+        LUTItem(
             id: "builtin.creative.cinema_warm",
             name: "Cinema Golden",
             subtitle: "Warm highlights & soft shadow roll-off",
@@ -116,6 +124,11 @@ enum BuiltInLUTGenerator {
     static func generateLUT(id: String) -> ParsedCubeLUT? {
         if id == "builtin.dji_official_dlogm_to_709" {
             if let url = Bundle.main.url(forResource: "DJI_DLogM_to_Rec709", withExtension: "cube"),
+               let parsed = try? CubeLUTParser.parse(url: url) {
+                return parsed
+            }
+        } else if id == "builtin.creative.cinematic_10" {
+            if let url = Bundle.main.url(forResource: "Cinematic_10", withExtension: "cube"),
                let parsed = try? CubeLUTParser.parse(url: url) {
                 return parsed
             }

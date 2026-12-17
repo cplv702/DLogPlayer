@@ -55,7 +55,8 @@ final class VideoExporter: ObservableObject {
         settings: GradingSettings,
         conversionLUT: ParsedCubeLUT?,
         creativeLUT: ParsedCubeLUT?,
-        codec: ExportCodecOption
+        codec: ExportCodecOption,
+        timeRange: CMTimeRange? = nil
     ) {
         cancel()
 
@@ -77,6 +78,7 @@ final class VideoExporter: ObservableObject {
                     conversionLUT: conversionLUT,
                     creativeLUT: creativeLUT,
                     codec: codec,
+                    timeRange: timeRange,
                     onProgress: { [weak self] value in
                         Task { @MainActor in
                             self?.progress = value
@@ -125,6 +127,7 @@ final class VideoExporter: ObservableObject {
         conversionLUT: ParsedCubeLUT?,
         creativeLUT: ParsedCubeLUT?,
         codec: ExportCodecOption,
+        timeRange: CMTimeRange?,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
@@ -134,7 +137,9 @@ final class VideoExporter: ObservableObject {
         let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
 
         let duration = try await asset.load(.duration)
-        let totalSeconds = max(0.01, CMTimeGetSeconds(duration))
+        let exportRange = timeRange ?? CMTimeRange(start: .zero, duration: duration)
+        let startSeconds = max(0.0, CMTimeGetSeconds(exportRange.start))
+        let totalSeconds = max(0.01, CMTimeGetSeconds(exportRange.duration))
         let naturalSize = try await videoTrack.load(.naturalSize)
         let preferredTransform = try await videoTrack.load(.preferredTransform)
         let nominalFPS = max(1.0, Double(try await videoTrack.load(.nominalFrameRate)))
@@ -172,6 +177,9 @@ final class VideoExporter: ObservableObject {
         let reader: AVAssetReader
         do {
             reader = try AVAssetReader(asset: asset)
+            if timeRange != nil {
+                reader.timeRange = exportRange
+            }
         } catch {
             throw ExportError.readerCreationFailed(error.localizedDescription)
         }
@@ -277,7 +285,7 @@ final class VideoExporter: ObservableObject {
         guard writer.startWriting() else {
             throw ExportError.writerCreationFailed(writer.error?.localizedDescription ?? "Unknown error")
         }
-        writer.startSession(atSourceTime: .zero)
+        writer.startSession(atSourceTime: exportRange.start)
 
         let videoQueue = DispatchQueue(label: "com.dlogplayer.export.video")
         let audioQueue = DispatchQueue(label: "com.dlogplayer.export.audio")
@@ -305,7 +313,7 @@ final class VideoExporter: ObservableObject {
                     }
                     if let sample = videoReaderOutput.copyNextSampleBuffer() {
                         let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
-                        onProgress(min(0.99, max(0, pts / totalSeconds)))
+                        onProgress(min(0.99, max(0, (pts - startSeconds) / totalSeconds)))
                         if !videoWriterInput.append(sample) {
                             recordError(writer.error ?? ExportError.encodingFailed("Video sample append failed"))
                             videoWriterInput.markAsFinished()
