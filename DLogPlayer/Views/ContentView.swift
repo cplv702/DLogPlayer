@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -17,6 +18,7 @@ struct ContentView: View {
     @State private var pendingCubeCategory: LUTCategory = .creative
     @State private var isShowingExportSheet = false
     @State private var isPanelCollapsedInLandscape = false
+    @State private var isWideContainer = false
     @State private var isFullscreenMonitor = false
     @State private var frameGuidePreset: FrameGuidePreset = .none
     @State private var alertMessage: String?
@@ -32,8 +34,12 @@ struct ContentView: View {
         _playerController = StateObject(wrappedValue: VideoPlayerController(lutStore: store))
     }
 
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
     private var isLandscape: Bool {
-        verticalSizeClass == .compact
+        verticalSizeClass == .compact || isWideContainer
     }
 
     private var hasActiveMonitorTool: Bool {
@@ -46,18 +52,38 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if isFullscreenMonitor {
-                    videoMonitorCanvas
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                } else if isLandscape {
-                    HStack(spacing: 0) {
-                        playerStageView
+            GeometryReader { rootGeo in
+                let wideLayout = verticalSizeClass == .compact || rootGeo.size.width > rootGeo.size.height
+                Group {
+                    if isFullscreenMonitor {
+                        videoMonitorCanvas
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .ignoresSafeArea()
+                    } else if wideLayout {
+                        HStack(spacing: 0) {
+                            playerStageView
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        if !isPanelCollapsedInLandscape {
+                            if !isPanelCollapsedInLandscape {
+                                Divider().overlay(Color.white.opacity(0.1))
+                                GradingControlsPanel(
+                                    settings: $playerController.settings,
+                                    lutStore: lutStore,
+                                    presetStore: presetStore,
+                                    activeTab: $activeTab,
+                                    onRequestCubeImport: beginCubeImport
+                                )
+                                .frame(width: isPad ? 370 : 340)
+                            }
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            playerStageView
+                                .frame(maxWidth: .infinity)
+                                .frame(height: isPad ? max(360, rootGeo.size.height * 0.56) : 310)
+
                             Divider().overlay(Color.white.opacity(0.1))
+
                             GradingControlsPanel(
                                 settings: $playerController.settings,
                                 lutStore: lutStore,
@@ -65,25 +91,14 @@ struct ContentView: View {
                                 activeTab: $activeTab,
                                 onRequestCubeImport: beginCubeImport
                             )
-                            .frame(width: 340)
                         }
                     }
-                } else {
-                    VStack(spacing: 0) {
-                        playerStageView
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 310)
-
-                        Divider().overlay(Color.white.opacity(0.1))
-
-                        GradingControlsPanel(
-                            settings: $playerController.settings,
-                            lutStore: lutStore,
-                            presetStore: presetStore,
-                            activeTab: $activeTab,
-                            onRequestCubeImport: beginCubeImport
-                        )
-                    }
+                }
+                .onAppear {
+                    isWideContainer = rootGeo.size.width > rootGeo.size.height
+                }
+                .onChange(of: rootGeo.size) { _, newSize in
+                    isWideContainer = newSize.width > newSize.height
                 }
             }
             .background(Color.black)
