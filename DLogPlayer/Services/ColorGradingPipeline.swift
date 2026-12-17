@@ -11,9 +11,20 @@ struct HistogramData: Equatable {
     let luma: [Float]
 }
 
+struct WaveformData: Equatable {
+    /// Column-major normalized density [column][bin] (bin 0 = 0% black, binCount-1 = 100% white)
+    let columns: [[Float]]
+    let width: Int
+    let bins: Int
+}
+
 final class ColorGradingPipeline: @unchecked Sendable {
     let metalDevice: MTLDevice
     let ciContext: CIContext
+
+    private lazy var falseColorCubeData: Data = {
+        Self.buildFalseColorCubeData(dimension: 33)
+    }()
 
     init() {
         guard let device = MTLCreateSystemDefaultDevice() else {
@@ -38,10 +49,18 @@ final class ColorGradingPipeline: @unchecked Sendable {
         settings: GradingSettings,
         conversionLUT: ParsedCubeLUT?,
         creativeLUT: ParsedCubeLUT?,
-        showZebras: Bool = false
+        showZebras: Bool = false,
+        showFalseColor: Bool = false
     ) -> CIImage {
         if settings.isBypassed {
-            return showZebras ? applyZebraOverlay(to: sourceImage, extent: sourceImage.extent) : sourceImage
+            var bypassed = sourceImage
+            if showFalseColor {
+                bypassed = applyFalseColorOverlay(to: bypassed, extent: bypassed.extent)
+            }
+            if showZebras {
+                bypassed = applyZebraOverlay(to: bypassed, extent: bypassed.extent)
+            }
+            return bypassed
         }
 
         let extent = sourceImage.extent
@@ -97,6 +116,27 @@ final class ColorGradingPipeline: @unchecked Sendable {
             current = blend(from: current, to: styled, amount: settings.creativeIntensity)
         }
 
+        // 4.5 Finishing (Sharpening & Vignette)
+        if settings.sharpening > 0.001 {
+            let sharpen = CIFilter.sharpenLuminance()
+            sharpen.inputImage = clampUnitRange(current)
+            sharpen.sharpness = Float(settings.sharpening)
+            sharpen.radius = 1.6
+            if let out = sharpen.outputImage {
+                current = out
+            }
+        }
+
+        if settings.vignette > 0.001 {
+            let vig = CIFilter.vignette()
+            vig.inputImage = clampUnitRange(current)
+            vig.intensity = Float(settings.vignette)
+            vig.radius = Float(max(extent.width, extent.height) * 0.48)
+            if let out = vig.outputImage {
+                current = out
+            }
+        }
+
         current = clampUnitRange(current).cropped(to: extent)
 
         // 5. Before / After Split-Screen Wipe (Left = Original Log, Right = Graded)
@@ -118,6 +158,10 @@ final class ColorGradingPipeline: @unchecked Sendable {
                 let rightGraded = current.cropped(to: rightRect)
                 output = rightGraded.composited(over: sourceImage)
             }
+        }
+
+        if showFalseColor {
+            output = applyFalseColorOverlay(to: output, extent: extent)
         }
 
         if showZebras {
@@ -193,6 +237,108 @@ final class ColorGradingPipeline: @unchecked Sendable {
         }
 
         return HistogramData(r: r, g: g, b: b, luma: luma)
+    }
+
+    func computeWaveform(from image: CIImage, width: Int = 72, bins: Int = 32) -> WaveformData? {
+        guard image.extent.width > 0, image.extent.height > 0, width > 0, bins > 1 else { return nil }
+
+        let sampleHeight = 40
+        let scaleX = CGFloat(width) / image.extent.width
+        let scaleY = CGFloat(sampleHeight) / image.extent.height
+        let sampled = image
+            .transformed(by: CGAffineTransform(translationX: -image.extent.origin.x, y: -image.extent.origin.y))
+            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+
+        let rowBytes = width * 4
+        var pixels = [UInt8](repeating: 0, count: rowBytes * sampleHeight)
+        pixels.withUnsafeMutableBytes { ptr in
+            guard let baseAddress = ptr.baseAddress else { return }
+            ciContext.render(
+                sampled,
+                toBitmap: baseAddress,
+                rowBytes: rowBytes,
+                bounds: CGRect(x: 0, y: 0, width: width, height: sampleHeight),
+                format: .RGBA8,
+                colorSpace: nil
+            )
+        }
+
+        var columns = Array(repeating: [Float](repeating: 0, count: bins), count: width)
+        var maxCount: Float = 1.0
+
+        for y in 0..<sampleHeight {
+            let rowOffset = y * rowBytes
+            for x in 0..<width {
+                let idx = rowOffset + x * 4
+                let r = Float(pixels[idx]) / 255.0
+                let g = Float(pixels[idx + 1]) / 255.0
+                let b = Float(pixels[idx + 2]) / 255.0
+                let luma = max(0.0, min(1.0, 0.2126 * r + 0.7152 * g + 0.0722 * b))
+                let bin = min(bins - 1, Int(luma * Float(bins - 1)))
+                columns[x][bin] += 1.0
+                if columns[x][bin] > maxCount {
+                    maxCount = columns[x][bin]
+                }
+            }
+        }
+
+        // Boost visibility of sparse traces with sqrt compression
+        let norm = 1.0 / max(1.0, maxCount * 0.55)
+        for x in 0..<width {
+            for b in 0..<bins {
+                columns[x][b] = min(1.0, sqrtf(columns[x][b] * norm))
+            }
+        }
+
+        return WaveformData(columns: columns, width: width, bins: bins)
+    }
+
+    func applyFalseColorOverlay(to image: CIImage, extent: CGRect) -> CIImage {
+        let cube = CIFilter.colorCube()
+        cube.inputImage = clampUnitRange(image)
+        cube.cubeDimension = 33
+        cube.cubeData = falseColorCubeData
+        return cube.outputImage?.cropped(to: extent) ?? image
+    }
+
+    private static func buildFalseColorCubeData(dimension dim: Int) -> Data {
+        var floats: [Float] = []
+        floats.reserveCapacity(dim * dim * dim * 4)
+        let denom = Float(dim - 1)
+
+        for b in 0..<dim {
+            let bf = Float(b) / denom
+            for g in 0..<dim {
+                let gf = Float(g) / denom
+                for r in 0..<dim {
+                    let rf = Float(r) / denom
+                    let ire = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf
+                    let out: SIMD3<Float>
+                    if ire < 0.03 {
+                        out = SIMD3<Float>(0.55, 0.12, 0.85) // Crushed black (Purple)
+                    } else if ire < 0.14 {
+                        out = SIMD3<Float>(0.10, 0.30, 0.95) // Deep shadow (Blue)
+                    } else if ire < 0.28 {
+                        out = SIMD3<Float>(0.08, 0.75, 0.85) // Shadow/dark mid (Cyan)
+                    } else if ire >= 0.38 && ire <= 0.45 {
+                        out = SIMD3<Float>(0.15, 0.85, 0.25) // 18% Gray (~41% IRE, Green)
+                    } else if ire >= 0.50 && ire <= 0.58 {
+                        out = SIMD3<Float>(0.96, 0.48, 0.75) // Skin tone (~54% IRE, Pink)
+                    } else if ire >= 0.78 && ire < 0.94 {
+                        out = SIMD3<Float>(0.98, 0.85, 0.12) // High highlight (Yellow)
+                    } else if ire >= 0.94 {
+                        out = SIMD3<Float>(0.98, 0.12, 0.12) // Clipping (Red)
+                    } else {
+                        out = SIMD3<Float>(repeating: ire)    // Neutral luminance
+                    }
+                    floats.append(out.x)
+                    floats.append(out.y)
+                    floats.append(out.z)
+                    floats.append(1.0)
+                }
+            }
+        }
+        return floats.withUnsafeBytes { Data($0) }
     }
 
     private func applyCubeLUT(_ lut: ParsedCubeLUT, to image: CIImage) -> CIImage {

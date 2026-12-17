@@ -5,6 +5,43 @@ struct TransportControlsView: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            // Multi-clip queue bar (shown when 2+ clips are loaded)
+            if controller.queueCount > 1 {
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await controller.selectPreviousClip() }
+                    } label: {
+                        Image(systemName: "chevron.left.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(controller.canGoPrevious ? .blue : .secondary.opacity(0.4))
+                    }
+                    .disabled(!controller.canGoPrevious || controller.isLoadingVideo)
+
+                    Text("Clip \(controller.queueIndex + 1) of \(controller.queueCount)")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    if let name = controller.assetInfo?.filename {
+                        Text("• \(name)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary.opacity(0.8))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        Task { await controller.selectNextClip() }
+                    } label: {
+                        Image(systemName: "chevron.right.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(controller.canGoNext ? .blue : .secondary.opacity(0.4))
+                    }
+                    .disabled(!controller.canGoNext || controller.isLoadingVideo)
+                }
+            }
+
             // Scrub Timeline
             HStack(spacing: 10) {
                 Text(formatTime(controller.currentTime))
@@ -35,8 +72,8 @@ struct TransportControlsView: View {
                     .frame(width: 44, alignment: .trailing)
             }
 
-            // Playback + Comparison & Monitor Action Row
-            HStack(spacing: 8) {
+            // Playback + Speed + Comparison Row
+            HStack(spacing: 9) {
                 Button {
                     controller.stepFrame(forward: false)
                 } label: {
@@ -63,6 +100,23 @@ struct TransportControlsView: View {
                 .disabled(controller.assetInfo == nil)
 
                 Button {
+                    controller.cyclePlaybackSpeed()
+                } label: {
+                    Text(controller.playbackSpeed.label)
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(
+                            controller.playbackSpeed != .x1 ? Color.blue.opacity(0.24) : Color.white.opacity(0.08),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(controller.playbackSpeed != .x1 ? .blue : .secondary)
+                }
+                .buttonStyle(.plain)
+
+                Button {
                     controller.toggleLoop()
                 } label: {
                     Image(systemName: "repeat")
@@ -79,38 +133,6 @@ struct TransportControlsView: View {
                 }
 
                 Spacer(minLength: 4)
-
-                // Live Histogram toggle
-                Button {
-                    controller.toggleHistogram()
-                } label: {
-                    Image(systemName: "chart.bar.xaxis")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(
-                            controller.isHistogramVisible ? Color.blue.opacity(0.24) : Color.white.opacity(0.08),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(controller.isHistogramVisible ? .blue : .primary)
-                }
-                .buttonStyle(.plain)
-
-                // Clipping Zebras toggle
-                Button {
-                    controller.toggleZebras()
-                } label: {
-                    Text("Z")
-                        .font(.caption.weight(.heavy))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(
-                            controller.isZebraEnabled ? Color.red.opacity(0.28) : Color.white.opacity(0.08),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(controller.isZebraEnabled ? .red : .primary)
-                }
-                .buttonStyle(.plain)
 
                 // Split-screen wipe toggle
                 Button {

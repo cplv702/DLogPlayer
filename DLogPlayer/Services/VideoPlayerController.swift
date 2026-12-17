@@ -2,10 +2,45 @@ import Foundation
 import AVFoundation
 import CoreImage
 import MetalKit
+import Photos
 import PhotosUI
 import SwiftUI
 import Combine
 import UniformTypeIdentifiers
+import UIKit
+
+enum PlaybackSpeed: Double, CaseIterable, Identifiable {
+    case x0_25 = 0.25
+    case x0_5 = 0.5
+    case x1 = 1.0
+    case x1_5 = 1.5
+    case x2 = 2.0
+
+    var id: Double { rawValue }
+
+    var label: String {
+        switch self {
+        case .x0_25: return "0.25×"
+        case .x0_5: return "0.5×"
+        case .x1: return "1×"
+        case .x1_5: return "1.5×"
+        case .x2: return "2×"
+        }
+    }
+}
+
+enum ScopeMode: String, CaseIterable, Identifiable {
+    case none = "Off"
+    case histogram = "Histogram"
+    case waveform = "Waveform"
+
+    var id: String { rawValue }
+}
+
+private enum QueuedVideoItem {
+    case photos(PhotosPickerItem)
+    case localFile(url: URL, displayName: String)
+}
 
 struct ImportedMovieFile: Transferable {
     let url: URL
@@ -30,7 +65,7 @@ struct ImportedMovieFile: Transferable {
 final class VideoPlayerController: ObservableObject {
     @Published var settings: GradingSettings {
         didSet {
-            requestFrameRender(forceHistogram: true)
+            requestFrameRender(forceScope: true)
             schedulePersistSettings()
         }
     }
@@ -38,26 +73,51 @@ final class VideoPlayerController: ObservableObject {
     @Published private(set) var currentAsset: AVURLAsset?
     @Published private(set) var isPlaying = false
     @Published private(set) var isLooping = true
+    @Published var playbackSpeed: PlaybackSpeed = .x1 {
+        didSet {
+            if isPlaying {
+                player?.rate = Float(playbackSpeed.rawValue)
+            }
+        }
+    }
     @Published var isMuted = false {
         didSet { player?.isMuted = isMuted }
     }
     @Published var isZebraEnabled = false {
         didSet { requestFrameRender() }
     }
-    @Published var isHistogramVisible = false {
+    @Published var isFalseColorEnabled = false {
+        didSet { requestFrameRender() }
+    }
+    @Published var scopeMode: ScopeMode = .none {
         didSet {
-            if isHistogramVisible {
-                requestFrameRender(forceHistogram: true)
+            if scopeMode != .none {
+                requestFrameRender(forceScope: true)
             } else {
                 histogram = nil
+                waveform = nil
+            }
+        }
+    }
+    @Published var isPeekingOriginal = false {
+        didSet {
+            if oldValue != isPeekingOriginal {
+                requestFrameRender()
             }
         }
     }
     @Published private(set) var histogram: HistogramData?
+    @Published private(set) var waveform: WaveformData?
+    @Published private(set) var queueCount: Int = 0
+    @Published private(set) var queueIndex: Int = 0
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var isLoadingVideo = false
     @Published var loadErrorMessage: String?
+    @Published var statusToastMessage: String?
+
+    var canGoPrevious: Bool { queueCount > 1 && queueIndex > 0 }
+    var canGoNext: Bool { queueCount > 1 && queueIndex < queueCount - 1 }
 
     let pipeline = ColorGradingPipeline()
     let lutStore: LUTLibraryStore
@@ -74,10 +134,12 @@ final class VideoPlayerController: ObservableObject {
     private var lastPixelBuffer: CVPixelBuffer?
     private var videoOrientation: CGImagePropertyOrientation = .up
     private var needsRender = false
-    private var forceHistogramUpdate = false
-    private var lastHistogramTime: CFTimeInterval = 0
+    private var forceScopeUpdate = false
+    private var lastScopeTime: CFTimeInterval = 0
     private var isScrubbing = false
     private var temporaryVideoURL: URL?
+    private var queueItems: [QueuedVideoItem] = []
+    private var queuedTempURLs: [URL] = []
     private var persistTask: Task<Void, Never>?
 
     init(lutStore: LUTLibraryStore) {
@@ -110,49 +172,84 @@ final class VideoPlayerController: ObservableObject {
         requestFrameRender()
     }
 
-    func loadFromPhotosPicker(_ item: PhotosPickerItem) async {
-        isLoadingVideo = true
-        loadErrorMessage = nil
-        defer { isLoadingVideo = false }
-
-        do {
-            guard let imported = try await item.loadTransferable(type: ImportedMovieFile.self) else {
-                loadErrorMessage = "Could not load selected video from Photos."
-                return
-            }
-            cleanupPreviousTemporaryFile(except: imported.url)
-            temporaryVideoURL = imported.url
-            await loadVideo(url: imported.url, displayName: imported.url.lastPathComponent)
-        } catch {
-            loadErrorMessage = "Failed to import video: \(error.localizedDescription)"
-        }
+    func loadFromPhotosPicker(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        cleanupQueuedFiles()
+        queueItems = items.map { .photos($0) }
+        queueCount = queueItems.count
+        queueIndex = 0
+        await loadQueuedItem(at: 0)
     }
 
-    func loadFromFilesApp(_ url: URL) async {
+    func loadFromFilesApp(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        isLoadingVideo = true
+        loadErrorMessage = nil
+        cleanupQueuedFiles()
+
+        var importedItems: [QueuedVideoItem] = []
+        for url in urls {
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            do {
+                let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension
+                let dest = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("queue_\(UUID().uuidString).\(ext)")
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    try FileManager.default.removeItem(at: dest)
+                }
+                try FileManager.default.copyItem(at: url, to: dest)
+                queuedTempURLs.append(dest)
+                importedItems.append(.localFile(url: dest, displayName: url.lastPathComponent))
+            } catch {
+                loadErrorMessage = "Could not open \(url.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+
+        isLoadingVideo = false
+        guard !importedItems.isEmpty else { return }
+        queueItems = importedItems
+        queueCount = importedItems.count
+        queueIndex = 0
+        await loadQueuedItem(at: 0)
+    }
+
+    func selectNextClip() async {
+        guard canGoNext else { return }
+        await loadQueuedItem(at: queueIndex + 1)
+    }
+
+    func selectPreviousClip() async {
+        guard canGoPrevious else { return }
+        await loadQueuedItem(at: queueIndex - 1)
+    }
+
+    private func loadQueuedItem(at index: Int) async {
+        guard queueItems.indices.contains(index) else { return }
+        queueIndex = index
         isLoadingVideo = true
         loadErrorMessage = nil
         defer { isLoadingVideo = false }
 
-        let didAccess = url.startAccessingSecurityScopedResource()
-        defer {
-            if didAccess {
-                url.stopAccessingSecurityScopedResource()
+        switch queueItems[index] {
+        case .photos(let item):
+            do {
+                guard let imported = try await item.loadTransferable(type: ImportedMovieFile.self) else {
+                    loadErrorMessage = "Could not load selected video from Photos."
+                    return
+                }
+                cleanupPreviousTemporaryFile(except: imported.url)
+                temporaryVideoURL = imported.url
+                await loadVideo(url: imported.url, displayName: imported.url.lastPathComponent)
+            } catch {
+                loadErrorMessage = "Failed to import video: \(error.localizedDescription)"
             }
-        }
-
-        do {
-            let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("file_\(UUID().uuidString).\(ext)")
-            if FileManager.default.fileExists(atPath: dest.path) {
-                try FileManager.default.removeItem(at: dest)
-            }
-            try FileManager.default.copyItem(at: url, to: dest)
-            cleanupPreviousTemporaryFile(except: dest)
-            temporaryVideoURL = dest
-            await loadVideo(url: dest, displayName: url.lastPathComponent)
-        } catch {
-            loadErrorMessage = "Could not open video file: \(error.localizedDescription)"
+        case .localFile(let url, let displayName):
+            await loadVideo(url: url, displayName: displayName)
         }
     }
 
@@ -165,8 +262,15 @@ final class VideoPlayerController: ObservableObject {
             if duration > 0 && currentTime >= duration - 0.05 {
                 seek(to: 0)
             }
-            player.play()
+            player.playImmediately(atRate: Float(playbackSpeed.rawValue))
             isPlaying = true
+        }
+    }
+
+    func cyclePlaybackSpeed() {
+        let all = PlaybackSpeed.allCases
+        if let idx = all.firstIndex(of: playbackSpeed) {
+            playbackSpeed = all[(idx + 1) % all.count]
         }
     }
 
@@ -182,14 +286,68 @@ final class VideoPlayerController: ObservableObject {
         isZebraEnabled.toggle()
     }
 
-    func toggleHistogram() {
-        isHistogramVisible.toggle()
+    func toggleFalseColor() {
+        isFalseColorEnabled.toggle()
     }
 
-    func requestFrameRender(forceHistogram: Bool = false) {
+    func cycleScopeMode() {
+        let all = ScopeMode.allCases
+        if let idx = all.firstIndex(of: scopeMode) {
+            scopeMode = all[(idx + 1) % all.count]
+        }
+    }
+
+    func captureAndSaveStillFrame() async {
+        guard let buffer = lastPixelBuffer else { return }
+        let sourceImage = orientedSourceImage(from: buffer)
+
+        var stillSettings = settings
+        stillSettings.isSplitScreenEnabled = false
+
+        let convLUT = lutStore.parsedLUT(for: stillSettings.selectedConversionLUTId)
+        let creativeLUT = lutStore.parsedLUT(for: stillSettings.selectedCreativeLUTId)
+
+        let graded = pipeline.apply(
+            to: sourceImage,
+            settings: stillSettings,
+            conversionLUT: convLUT,
+            creativeLUT: creativeLUT,
+            showZebras: false,
+            showFalseColor: false
+        )
+
+        let colorSpace = CGColorSpace(name: CGColorSpace.itur_709) ?? CGColorSpaceCreateDeviceRGB()
+        guard let cgImage = pipeline.ciContext.createCGImage(
+            graded,
+            from: graded.extent,
+            format: .RGBA8,
+            colorSpace: colorSpace
+        ) else {
+            loadErrorMessage = "Could not render still frame."
+            return
+        }
+
+        let uiImage = UIImage(cgImage: cgImage)
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            loadErrorMessage = "Photo Library write access was denied in Settings."
+            return
+        }
+
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: uiImage)
+            }
+            statusToastMessage = "Still frame saved to Photos"
+        } catch {
+            loadErrorMessage = "Could not save still frame: \(error.localizedDescription)"
+        }
+    }
+
+    func requestFrameRender(forceScope: Bool = false) {
         needsRender = true
-        if forceHistogram {
-            forceHistogramUpdate = true
+        if forceScope {
+            forceScopeUpdate = true
         }
         renderCachedFrameIfNeeded()
     }
@@ -297,7 +455,7 @@ final class VideoPlayerController: ObservableObject {
                 guard let self else { return }
                 if self.isLooping {
                     self.player?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-                    self.player?.play()
+                    self.player?.playImmediately(atRate: Float(self.playbackSpeed.rawValue))
                 } else {
                     self.player?.pause()
                     self.isPlaying = false
@@ -310,7 +468,7 @@ final class VideoPlayerController: ObservableObject {
         // Pull initial frame cleanly once player item is ready
         try? await Task.sleep(nanoseconds: 120_000_000)
         pullCurrentFrameAndRender()
-        avPlayer.play()
+        avPlayer.playImmediately(atRate: Float(playbackSpeed.rawValue))
         isPlaying = true
     }
 
@@ -367,38 +525,63 @@ final class VideoPlayerController: ObservableObject {
         }
     }
 
-    private func renderCachedFrameIfNeeded() {
-        guard needsRender, let buffer = lastPixelBuffer else { return }
-        needsRender = false
-
+    private func orientedSourceImage(from buffer: CVPixelBuffer) -> CIImage {
         var sourceImage = CIImage(cvPixelBuffer: buffer)
         if videoOrientation != .up {
             sourceImage = sourceImage.oriented(videoOrientation)
         }
+        if settings.anamorphicSqueeze > 1.01 {
+            sourceImage = sourceImage.transformed(by: CGAffineTransform(scaleX: settings.anamorphicSqueeze, y: 1.0))
+        }
+        return sourceImage
+    }
 
-        let convLUT = lutStore.parsedLUT(for: settings.selectedConversionLUTId)
-        let creativeLUT = lutStore.parsedLUT(for: settings.selectedCreativeLUTId)
+    private func renderCachedFrameIfNeeded() {
+        guard needsRender, let buffer = lastPixelBuffer else { return }
+        needsRender = false
+
+        let sourceImage = orientedSourceImage(from: buffer)
+        var effectiveSettings = settings
+        if isPeekingOriginal {
+            effectiveSettings.isBypassed = true
+            effectiveSettings.isSplitScreenEnabled = false
+        }
+
+        let convLUT = lutStore.parsedLUT(for: effectiveSettings.selectedConversionLUTId)
+        let creativeLUT = lutStore.parsedLUT(for: effectiveSettings.selectedCreativeLUTId)
 
         let graded = pipeline.apply(
             to: sourceImage,
-            settings: settings,
+            settings: effectiveSettings,
             conversionLUT: convLUT,
             creativeLUT: creativeLUT,
-            showZebras: false
+            showZebras: false,
+            showFalseColor: false
         )
 
-        if isHistogramVisible {
+        if scopeMode != .none {
             let now = CACurrentMediaTime()
-            if !isPlaying || forceHistogramUpdate || (now - lastHistogramTime) >= 0.08 {
-                forceHistogramUpdate = false
-                lastHistogramTime = now
-                histogram = pipeline.computeHistogram(from: graded)
+            if !isPlaying || forceScopeUpdate || (now - lastScopeTime) >= 0.08 {
+                forceScopeUpdate = false
+                lastScopeTime = now
+                switch scopeMode {
+                case .histogram:
+                    histogram = pipeline.computeHistogram(from: graded)
+                case .waveform:
+                    waveform = pipeline.computeWaveform(from: graded)
+                case .none:
+                    break
+                }
             }
         }
 
-        let displayImage = isZebraEnabled
-            ? pipeline.applyZebraOverlay(to: graded, extent: graded.extent)
-            : graded
+        var displayImage = graded
+        if isFalseColorEnabled {
+            displayImage = pipeline.applyFalseColorOverlay(to: displayImage, extent: displayImage.extent)
+        }
+        if isZebraEnabled {
+            displayImage = pipeline.applyZebraOverlay(to: displayImage, extent: displayImage.extent)
+        }
 
         renderer?.update(image: displayImage)
         metalView?.setNeedsDisplay()
@@ -408,6 +591,13 @@ final class VideoPlayerController: ObservableObject {
         if let old = temporaryVideoURL, old != newURL {
             try? FileManager.default.removeItem(at: old)
         }
+    }
+
+    private func cleanupQueuedFiles() {
+        for url in queuedTempURLs {
+            try? FileManager.default.removeItem(at: url)
+        }
+        queuedTempURLs.removeAll()
     }
 
     private static func orientation(from transform: CGAffineTransform) -> CGImagePropertyOrientation {

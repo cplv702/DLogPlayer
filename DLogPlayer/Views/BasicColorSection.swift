@@ -71,6 +71,22 @@ struct BasicColorSection: View {
                 range: -1.0...1.0,
                 defaultValue: 0.0
             )
+
+            GradingSliderRow(
+                title: "Sharpen",
+                valueText: String(format: "%.0f%%", settings.sharpening * 100),
+                value: $settings.sharpening,
+                range: 0.0...1.5,
+                defaultValue: 0.0
+            )
+
+            GradingSliderRow(
+                title: "Vignette",
+                valueText: String(format: "%.0f%%", settings.vignette * 100),
+                value: $settings.vignette,
+                range: 0.0...1.5,
+                defaultValue: 0.0
+            )
         }
     }
 

@@ -146,16 +146,20 @@ final class VideoExporter: ObservableObject {
         let estimatedDataRate = Double(try await videoTrack.load(.estimatedDataRate))
 
         let transformed = naturalSize.applying(preferredTransform)
+        let squeeze = settings.anamorphicSqueeze > 1.01 ? settings.anamorphicSqueeze : 1.0
         let renderSize = CGSize(
-            width: max(2, Int(abs(transformed.width).rounded()) & ~1),
+            width: max(2, Int((abs(transformed.width) * squeeze).rounded()) & ~1),
             height: max(2, Int(abs(transformed.height).rounded()) & ~1)
         )
 
         let pipeline = ColorGradingPipeline()
 
         let videoComposition = AVMutableVideoComposition(asset: asset) { request in
+            let source = squeeze > 1.01
+                ? request.sourceImage.transformed(by: CGAffineTransform(scaleX: squeeze, y: 1.0))
+                : request.sourceImage
             let graded = pipeline.apply(
-                to: request.sourceImage,
+                to: source,
                 settings: settings,
                 conversionLUT: conversionLUT,
                 creativeLUT: creativeLUT

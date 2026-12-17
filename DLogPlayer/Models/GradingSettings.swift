@@ -76,6 +76,9 @@ struct GradingSettings: Equatable, Codable {
     var saturation: Double = 1.0        // 0.0 ... 2.0
     var temperature: Double = 0.0       // -1.0 (Cool) ... +1.0 (Warm)
     var tint: Double = 0.0              // -1.0 (Green) ... +1.0 (Magenta)
+    var sharpening: Double = 0.0        // 0.0 ... 1.5
+    var vignette: Double = 0.0          // 0.0 ... 1.5
+    var anamorphicSqueeze: Double = 1.0 // 1.0, 1.33, 1.5, 2.0
 
     // S-Curve
     var sCurvePoints: [CurvePoint] = CurvePoint.defaultPoints
@@ -108,6 +111,8 @@ struct GradingSettings: Equatable, Codable {
         saturation = 1.0
         temperature = 0.0
         tint = 0.0
+        sharpening = 0.0
+        vignette = 0.0
     }
 
     mutating func resetSCurve() {
@@ -118,6 +123,7 @@ struct GradingSettings: Equatable, Codable {
         selectedConversionLUTId = "builtin.dji_official_dlogm_to_709"
         conversionIntensity = 1.0
         resetColorControls()
+        anamorphicSqueeze = 1.0
         resetSCurve()
         isSCurveEnabled = true
         selectedCreativeLUTId = nil
