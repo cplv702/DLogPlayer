@@ -61,7 +61,12 @@ struct BasicColorSection: View {
                 valueText: temperatureLabel(settings.temperature),
                 value: $settings.temperature,
                 range: -1.0...1.0,
-                defaultValue: 0.0
+                defaultValue: 0.0,
+                gradientColors: [
+                    Color(red: 0.22, green: 0.56, blue: 0.98),
+                    Color(white: 0.85),
+                    Color(red: 0.98, green: 0.60, blue: 0.16)
+                ]
             )
 
             GradingSliderRow(
@@ -69,7 +74,12 @@ struct BasicColorSection: View {
                 valueText: String(format: "%+.0f", settings.tint * 100),
                 value: $settings.tint,
                 range: -1.0...1.0,
-                defaultValue: 0.0
+                defaultValue: 0.0,
+                gradientColors: [
+                    Color(red: 0.22, green: 0.84, blue: 0.42),
+                    Color(white: 0.85),
+                    Color(red: 0.92, green: 0.28, blue: 0.82)
+                ]
             )
 
             GradingSliderRow(
@@ -103,6 +113,7 @@ struct GradingSliderRow: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let defaultValue: Double
+    var gradientColors: [Color]? = nil
 
     var body: some View {
         VStack(spacing: 4) {
@@ -121,8 +132,62 @@ struct GradingSliderRow: View {
                         value = defaultValue
                     }
             }
-            Slider(value: $value, in: range)
-                .tint(.blue)
+
+            if let gradientColors {
+                gradientSlider(colors: gradientColors)
+            } else {
+                Slider(value: $value, in: range)
+                    .tint(.blue)
+            }
         }
+    }
+
+    private func gradientSlider(colors: [Color]) -> some View {
+        GeometryReader { geo in
+            let thumbSize: CGFloat = 22
+            let trackWidth = max(1, geo.size.width - thumbSize)
+            let span = max(1e-5, range.upperBound - range.lowerBound)
+            let fraction = max(0, min(1, (value - range.lowerBound) / span))
+            let thumbX = thumbSize * 0.5 + CGFloat(fraction) * trackWidth
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: colors,
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 8)
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.white.opacity(0.20), lineWidth: 0.8)
+                    )
+
+                // Center neutral tick mark
+                Rectangle()
+                    .fill(Color.black.opacity(0.45))
+                    .frame(width: 1.5, height: 10)
+                    .position(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: thumbSize, height: thumbSize)
+                    .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+                    .position(x: thumbX, y: geo.size.height * 0.5)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let normalized = (drag.location.x - thumbSize * 0.5) / trackWidth
+                        let clamped = max(0, min(1, Double(normalized)))
+                        value = range.lowerBound + clamped * span
+                    }
+            )
+        }
+        .frame(height: 28)
     }
 }
