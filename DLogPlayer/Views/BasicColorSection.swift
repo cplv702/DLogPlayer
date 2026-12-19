@@ -1,4 +1,17 @@
 import SwiftUI
+import UIKit
+
+enum HapticFeedback {
+    static func light() {
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.impactOccurred()
+    }
+
+    static func selection() {
+        let generator = UISelectionFeedbackGenerator()
+        generator.selectionChanged()
+    }
+}
 
 struct BasicColorSection: View {
     @Binding var settings: GradingSettings
@@ -10,6 +23,7 @@ struct BasicColorSection: View {
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Button("Reset Color") {
+                    HapticFeedback.light()
                     settings.resetColorControls()
                 }
                 .font(.caption.weight(.semibold))
@@ -21,7 +35,8 @@ struct BasicColorSection: View {
                 valueText: String(format: "%+.2f EV", settings.exposure),
                 value: $settings.exposure,
                 range: -2.0...2.0,
-                defaultValue: 0.0
+                defaultValue: 0.0,
+                isBipolar: true
             )
 
             GradingSliderRow(
@@ -29,7 +44,8 @@ struct BasicColorSection: View {
                 valueText: String(format: "%+.0f%%", settings.highlights * 100),
                 value: $settings.highlights,
                 range: -1.0...1.0,
-                defaultValue: 0.0
+                defaultValue: 0.0,
+                isBipolar: true
             )
 
             GradingSliderRow(
@@ -37,7 +53,8 @@ struct BasicColorSection: View {
                 valueText: String(format: "%+.0f%%", settings.shadows * 100),
                 value: $settings.shadows,
                 range: -1.0...1.0,
-                defaultValue: 0.0
+                defaultValue: 0.0,
+                isBipolar: true
             )
 
             GradingSliderRow(
@@ -45,7 +62,8 @@ struct BasicColorSection: View {
                 valueText: String(format: "%.2f", settings.contrast),
                 value: $settings.contrast,
                 range: 0.5...1.5,
-                defaultValue: 1.0
+                defaultValue: 1.0,
+                isBipolar: true
             )
 
             GradingSliderRow(
@@ -53,7 +71,13 @@ struct BasicColorSection: View {
                 valueText: String(format: "%.2f", settings.saturation),
                 value: $settings.saturation,
                 range: 0.0...2.0,
-                defaultValue: 1.0
+                defaultValue: 1.0,
+                isBipolar: true,
+                gradientColors: [
+                    Color(white: 0.42),
+                    Color(red: 0.30, green: 0.62, blue: 0.92),
+                    Color(red: 0.95, green: 0.42, blue: 0.28)
+                ]
             )
 
             GradingSliderRow(
@@ -62,6 +86,7 @@ struct BasicColorSection: View {
                 value: $settings.temperature,
                 range: -1.0...1.0,
                 defaultValue: 0.0,
+                isBipolar: true,
                 gradientColors: [
                     Color(red: 0.22, green: 0.56, blue: 0.98),
                     Color(white: 0.85),
@@ -75,6 +100,7 @@ struct BasicColorSection: View {
                 value: $settings.tint,
                 range: -1.0...1.0,
                 defaultValue: 0.0,
+                isBipolar: true,
                 gradientColors: [
                     Color(red: 0.22, green: 0.84, blue: 0.42),
                     Color(white: 0.85),
@@ -113,7 +139,10 @@ struct GradingSliderRow: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let defaultValue: Double
+    var isBipolar: Bool = false
     var gradientColors: [Color]? = nil
+
+    @State private var lastDragValue: Double?
 
     var body: some View {
         VStack(spacing: 4) {
@@ -122,6 +151,7 @@ struct GradingSliderRow: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .onTapGesture(count: 2) {
+                        HapticFeedback.light()
                         value = defaultValue
                     }
                 Spacer()
@@ -129,47 +159,66 @@ struct GradingSliderRow: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(abs(value - defaultValue) > 0.005 ? .blue : .secondary)
                     .onTapGesture(count: 2) {
+                        HapticFeedback.light()
                         value = defaultValue
                     }
             }
 
-            if let gradientColors {
-                gradientSlider(colors: gradientColors)
-            } else {
-                Slider(value: $value, in: range)
-                    .tint(.blue)
-            }
+            customSlider
         }
     }
 
-    private func gradientSlider(colors: [Color]) -> some View {
+    private var customSlider: some View {
         GeometryReader { geo in
             let thumbSize: CGFloat = 22
             let trackWidth = max(1, geo.size.width - thumbSize)
             let span = max(1e-5, range.upperBound - range.lowerBound)
-            let fraction = max(0, min(1, (value - range.lowerBound) / span))
-            let thumbX = thumbSize * 0.5 + CGFloat(fraction) * trackWidth
+            let valueFraction = max(0, min(1, (value - range.lowerBound) / span))
+            let defaultFraction = max(0, min(1, (defaultValue - range.lowerBound) / span))
+            let thumbX = thumbSize * 0.5 + CGFloat(valueFraction) * trackWidth
+            let centerX = thumbSize * 0.5 + CGFloat(defaultFraction) * trackWidth
 
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: colors,
-                            startPoint: .leading,
-                            endPoint: .trailing
+                if let gradientColors {
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: gradientColors,
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
                         )
-                    )
-                    .frame(height: 8)
-                    .overlay(
-                        Capsule()
-                            .stroke(Color.white.opacity(0.20), lineWidth: 0.8)
-                    )
+                        .frame(height: 8)
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(0.20), lineWidth: 0.8)
+                        )
+                } else {
+                    Capsule()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(height: 6)
 
-                // Center neutral tick mark
-                Rectangle()
-                    .fill(Color.black.opacity(0.45))
-                    .frame(width: 1.5, height: 10)
-                    .position(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
+                    if isBipolar {
+                        let fillStartX = min(centerX, thumbX)
+                        let fillWidth = max(0, abs(thumbX - centerX))
+                        Capsule()
+                            .fill(Color.blue)
+                            .frame(width: fillWidth, height: 6)
+                            .offset(x: fillStartX)
+                    } else {
+                        let fillWidth = max(6, thumbX)
+                        Capsule()
+                            .fill(Color.blue)
+                            .frame(width: fillWidth, height: 6)
+                    }
+                }
+
+                if isBipolar {
+                    Rectangle()
+                        .fill(gradientColors != nil ? Color.black.opacity(0.45) : Color.white.opacity(0.55))
+                        .frame(width: 1.5, height: 10)
+                        .position(x: centerX, y: geo.size.height * 0.5)
+                }
 
                 Circle()
                     .fill(Color.white)
@@ -184,7 +233,21 @@ struct GradingSliderRow: View {
                     .onChanged { drag in
                         let normalized = (drag.location.x - thumbSize * 0.5) / trackWidth
                         let clamped = max(0, min(1, Double(normalized)))
-                        value = range.lowerBound + clamped * span
+                        let nextValue = range.lowerBound + clamped * span
+
+                        // Haptic detent when crossing the neutral default value
+                        if isBipolar, let prev = lastDragValue {
+                            let crossedZero = (prev < defaultValue && nextValue >= defaultValue)
+                                || (prev > defaultValue && nextValue <= defaultValue)
+                            if crossedZero {
+                                HapticFeedback.light()
+                            }
+                        }
+                        lastDragValue = nextValue
+                        value = nextValue
+                    }
+                    .onEnded { _ in
+                        lastDragValue = nil
                     }
             )
         }

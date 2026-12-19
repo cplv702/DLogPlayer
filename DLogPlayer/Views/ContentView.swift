@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var isPanelCollapsedInLandscape = false
     @State private var isWideContainer = false
     @State private var isFullscreenMonitor = false
+    @State private var isFullscreenHUDHidden = false
     @State private var frameGuidePreset: FrameGuidePreset = .none
     @State private var alertMessage: String?
 
@@ -71,6 +72,7 @@ struct ContentView: View {
                                     lutStore: lutStore,
                                     presetStore: presetStore,
                                     activeTab: $activeTab,
+                                    lumaHistogram: playerController.histogram?.luma,
                                     onRequestCubeImport: beginCubeImport
                                 )
                                 .frame(width: isPad ? 370 : 340)
@@ -89,6 +91,7 @@ struct ContentView: View {
                                 lutStore: lutStore,
                                 presetStore: presetStore,
                                 activeTab: $activeTab,
+                                lumaHistogram: playerController.histogram?.luma,
                                 onRequestCubeImport: beginCubeImport
                             )
                         }
@@ -96,9 +99,19 @@ struct ContentView: View {
                 }
                 .onAppear {
                     isWideContainer = rootGeo.size.width > rootGeo.size.height
+                    playerController.isCurveTabVisible = (activeTab == .sCurve && !isFullscreenMonitor)
                 }
                 .onChange(of: rootGeo.size) { _, newSize in
                     isWideContainer = newSize.width > newSize.height
+                }
+                .onChange(of: activeTab) { _, tab in
+                    playerController.isCurveTabVisible = (tab == .sCurve && !isFullscreenMonitor)
+                }
+                .onChange(of: isFullscreenMonitor) { _, fullscreen in
+                    playerController.isCurveTabVisible = (activeTab == .sCurve && !fullscreen)
+                    if !fullscreen {
+                        isFullscreenHUDHidden = false
+                    }
                 }
             }
             .background(Color.black)
@@ -343,8 +356,16 @@ struct ContentView: View {
                             }
                         }
                     }
+                    .onTapGesture(count: 1) {
+                        guard isFullscreenMonitor else { return }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isFullscreenHUDHidden.toggle()
+                        }
+                    }
 
-                    monitorOverlayHUD
+                    if !(isFullscreenMonitor && isFullscreenHUDHidden) {
+                        monitorOverlayHUD
+                    }
                 } else {
                     emptyVideoPlaceholder
                 }
@@ -404,6 +425,7 @@ struct ContentView: View {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             isFullscreenMonitor = false
+                            isFullscreenHUDHidden = false
                         }
                     } label: {
                         Label("Exit", systemImage: "arrow.down.right.and.arrow.up.left")
@@ -516,6 +538,7 @@ struct ContentView: View {
         Menu {
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) {
+                    isFullscreenHUDHidden = false
                     isFullscreenMonitor = true
                 }
             } label: {

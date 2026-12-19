@@ -136,6 +136,7 @@ struct TransportControlsView: View {
 
                 // Split-screen wipe toggle
                 Button {
+                    HapticFeedback.light()
                     controller.settings.isSplitScreenEnabled.toggle()
                     if controller.settings.isSplitScreenEnabled {
                         controller.settings.isBypassed = false
@@ -157,6 +158,7 @@ struct TransportControlsView: View {
 
                 // Bypass toggle
                 Button {
+                    HapticFeedback.light()
                     controller.settings.isBypassed.toggle()
                 } label: {
                     Text(controller.settings.isBypassed ? "Original" : "Bypass")

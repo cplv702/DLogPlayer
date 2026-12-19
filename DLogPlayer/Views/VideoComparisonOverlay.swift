@@ -6,6 +6,8 @@ struct VideoComparisonOverlay: View {
     let videoSize: CGSize?
     var isZoomed: Bool = false
 
+    @State private var lastSplit: Double?
+
     var body: some View {
         GeometryReader { geo in
             let fittedRect = fittedVideoRect(in: geo.size)
@@ -20,7 +22,10 @@ struct VideoComparisonOverlay: View {
                             DragGesture(minimumDistance: 0)
                                 .onChanged { value in
                                     let normalized = (value.location.x - fittedRect.minX) / max(1, fittedRect.width)
-                                    splitPosition = max(0.0, min(1.0, Double(normalized)))
+                                    updateSplit(to: max(0.0, min(1.0, Double(normalized))))
+                                }
+                                .onEnded { _ in
+                                    lastSplit = nil
                                 }
                         )
                 }
@@ -70,12 +75,26 @@ struct VideoComparisonOverlay: View {
                     DragGesture(minimumDistance: 0, coordinateSpace: .named("comparisonStage"))
                         .onChanged { value in
                             let normalized = (value.location.x - fittedRect.minX) / max(1, fittedRect.width)
-                            splitPosition = max(0.0, min(1.0, Double(normalized)))
+                            updateSplit(to: max(0.0, min(1.0, Double(normalized))))
+                        }
+                        .onEnded { _ in
+                            lastSplit = nil
                         }
                 )
             }
             .coordinateSpace(name: "comparisonStage")
         }
+    }
+
+    private func updateSplit(to next: Double) {
+        if let prev = lastSplit {
+            let crossedCenter = (prev < 0.5 && next >= 0.5) || (prev > 0.5 && next <= 0.5)
+            if crossedCenter {
+                HapticFeedback.light()
+            }
+        }
+        lastSplit = next
+        splitPosition = next
     }
 
     private func fittedVideoRect(in containerSize: CGSize) -> CGRect {

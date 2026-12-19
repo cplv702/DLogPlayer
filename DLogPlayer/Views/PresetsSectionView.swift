@@ -57,6 +57,7 @@ struct PresetsSectionView: View {
                         let isActive = isCurrentSettings(preset.settings)
                         HStack(spacing: 10) {
                             Button {
+                                HapticFeedback.selection()
                                 applyPreset(preset)
                             } label: {
                                 HStack(spacing: 10) {

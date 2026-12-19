@@ -94,8 +94,19 @@ final class VideoPlayerController: ObservableObject {
             if scopeMode != .none {
                 requestFrameRender(forceScope: true)
             } else {
-                histogram = nil
+                if !isCurveTabVisible {
+                    histogram = nil
+                }
                 waveform = nil
+            }
+        }
+    }
+    var isCurveTabVisible = false {
+        didSet {
+            if isCurveTabVisible {
+                requestFrameRender(forceScope: true)
+            } else if scopeMode != .histogram {
+                histogram = nil
             }
         }
     }
@@ -559,18 +570,16 @@ final class VideoPlayerController: ObservableObject {
             showFalseColor: false
         )
 
-        if scopeMode != .none {
+        if scopeMode != .none || isCurveTabVisible {
             let now = CACurrentMediaTime()
             if !isPlaying || forceScopeUpdate || (now - lastScopeTime) >= 0.08 {
                 forceScopeUpdate = false
                 lastScopeTime = now
-                switch scopeMode {
-                case .histogram:
+                if scopeMode == .histogram || isCurveTabVisible {
                     histogram = pipeline.computeHistogram(from: graded)
-                case .waveform:
+                }
+                if scopeMode == .waveform {
                     waveform = pipeline.computeWaveform(from: graded)
-                case .none:
-                    break
                 }
             }
         }

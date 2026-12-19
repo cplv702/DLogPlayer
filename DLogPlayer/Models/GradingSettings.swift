@@ -93,6 +93,26 @@ struct GradingSettings: Equatable, Codable {
     var isSplitScreenEnabled: Bool = false
     var splitPosition: Double = 0.5     // 0.0 ... 1.0 (Left = Original, Right = Graded)
 
+    var hasConversionLUT: Bool {
+        selectedConversionLUTId != nil && conversionIntensity > 0.001
+    }
+
+    var hasCreativeLUT: Bool {
+        selectedCreativeLUTId != nil && creativeIntensity > 0.001
+    }
+
+    var hasColorAdjustments: Bool {
+        abs(exposure) > 0.005
+            || abs(highlights) > 0.005
+            || abs(shadows) > 0.005
+            || abs(contrast - 1.0) > 0.005
+            || abs(saturation - 1.0) > 0.005
+            || abs(temperature) > 0.005
+            || abs(tint) > 0.005
+            || sharpening > 0.005
+            || vignette > 0.005
+    }
+
     var hasActiveSCurveChanges: Bool {
         guard isSCurveEnabled else { return false }
         for (current, def) in zip(sCurvePoints, CurvePoint.defaultPoints) {

@@ -3,6 +3,7 @@ import SwiftUI
 struct SCurveEditorView: View {
     @Binding var points: [CurvePoint]
     @Binding var isEnabled: Bool
+    var lumaHistogram: [Float]? = nil
     var onReset: () -> Void
 
     @State private var activePointID: Int?
@@ -27,6 +28,7 @@ struct SCurveEditorView: View {
                 }
 
                 Button("Reset") {
+                    HapticFeedback.light()
                     onReset()
                 }
                 .font(.caption.weight(.semibold))
@@ -39,6 +41,7 @@ struct SCurveEditorView: View {
                     ForEach(SCurvePreset.allCases) { preset in
                         let isSelected = pointsMatch(preset.points)
                         Button {
+                            HapticFeedback.selection()
                             isEnabled = true
                             points = preset.points
                         } label: {
@@ -73,6 +76,7 @@ struct SCurveEditorView: View {
                         )
 
                     Canvas { context, canvasSize in
+                        drawHistogramBackdrop(in: &context, size: canvasSize)
                         drawGrid(in: &context, size: canvasSize)
                         drawDiagonal(in: &context, size: canvasSize)
                         drawSmoothCurve(in: &context, size: canvasSize)
@@ -161,6 +165,35 @@ struct SCurveEditorView: View {
 
         points[idx].x = clampedX
         points[idx].y = clampedY
+    }
+
+    private func drawHistogramBackdrop(in context: inout GraphicsContext, size: CGSize) {
+        guard let bins = lumaHistogram, bins.count >= 2 else { return }
+        let pad: CGFloat = 10
+        let w = size.width - pad * 2
+        let h = size.height - pad * 2
+        let bottomY = pad + h
+
+        var linePath = Path()
+        for i in 0..<bins.count {
+            let x = pad + (CGFloat(i) / CGFloat(bins.count - 1)) * w
+            let clamped = CGFloat(max(0, min(1, bins[i])))
+            let y = bottomY - clamped * (h * 0.88)
+            let pt = CGPoint(x: x, y: y)
+            if i == 0 {
+                linePath.move(to: pt)
+            } else {
+                linePath.addLine(to: pt)
+            }
+        }
+
+        var fillPath = linePath
+        fillPath.addLine(to: CGPoint(x: pad + w, y: bottomY))
+        fillPath.addLine(to: CGPoint(x: pad, y: bottomY))
+        fillPath.closeSubpath()
+
+        context.fill(fillPath, with: .color(.white.opacity(0.09)))
+        context.stroke(linePath, with: .color(.white.opacity(0.16)), lineWidth: 1)
     }
 
     private func drawGrid(in context: inout GraphicsContext, size: CGSize) {

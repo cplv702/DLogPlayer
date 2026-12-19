@@ -25,7 +25,18 @@ struct GradingControlsPanel: View {
     @ObservedObject var lutStore: LUTLibraryStore
     @ObservedObject var presetStore: GradingPresetStore
     @Binding var activeTab: GradingTab
+    var lumaHistogram: [Float]? = nil
     var onRequestCubeImport: (LUTCategory) -> Void
+
+    private func hasActiveChanges(for tab: GradingTab) -> Bool {
+        switch tab {
+        case .conversion: return settings.hasConversionLUT
+        case .creative: return settings.hasCreativeLUT
+        case .color: return settings.hasColorAdjustments
+        case .sCurve: return settings.hasActiveSCurveChanges
+        case .presets: return false
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,7 +44,9 @@ struct GradingControlsPanel: View {
             HStack(spacing: 6) {
                 ForEach(GradingTab.allCases) { tab in
                     let isSelected = activeTab == tab
+                    let isActive = hasActiveChanges(for: tab)
                     Button {
+                        HapticFeedback.selection()
                         activeTab = tab
                     } label: {
                         HStack(spacing: 4) {
@@ -55,6 +68,14 @@ struct GradingControlsPanel: View {
                             RoundedRectangle(cornerRadius: 8)
                                 .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
                         )
+                        .overlay(alignment: .topTrailing) {
+                            if isActive {
+                                Circle()
+                                    .fill(Color.blue)
+                                    .frame(width: 5, height: 5)
+                                    .padding(4)
+                            }
+                        }
                         .foregroundStyle(isSelected ? .blue : .secondary)
                     }
                     .buttonStyle(.plain)
@@ -97,6 +118,7 @@ struct GradingControlsPanel: View {
                         SCurveEditorView(
                             points: $settings.sCurvePoints,
                             isEnabled: $settings.isSCurveEnabled,
+                            lumaHistogram: lumaHistogram,
                             onReset: { settings.resetSCurve() }
                         )
                     case .presets:
