@@ -40,98 +40,110 @@ struct GradingControlsPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Tab Bar
-            HStack(spacing: 6) {
-                ForEach(GradingTab.allCases) { tab in
-                    let isSelected = activeTab == tab
-                    let isActive = hasActiveChanges(for: tab)
-                    Button {
-                        HapticFeedback.selection()
-                        activeTab = tab
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: tab.icon)
-                                .font(.caption2)
-                            Text(tab.rawValue)
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 8)
-                        .background(
-                            isSelected ? Color.blue.opacity(0.22) : Color.white.opacity(0.05),
-                            in: RoundedRectangle(cornerRadius: 8)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
-                        )
-                        .overlay(alignment: .topTrailing) {
-                            if isActive {
-                                Circle()
-                                    .fill(Color.blue)
-                                    .frame(width: 5, height: 5)
-                                    .padding(4)
-                            }
-                        }
-                        .foregroundStyle(isSelected ? .blue : .secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
+            tabBar
 
             Divider().overlay(Color.white.opacity(0.08))
 
             ScrollView {
-                VStack(spacing: 14) {
-                    switch activeTab {
-                    case .conversion:
-                        LUTSelectorSection(
-                            title: "Rec.709 Conversion LUT",
-                            emptyOptionTitle: "Bypass (Original Log)",
-                            category: .conversion709,
-                            items: lutStore.conversionLUTs,
-                            selectedLUTId: $settings.selectedConversionLUTId,
-                            intensity: $settings.conversionIntensity,
-                            onImportTapped: { onRequestCubeImport(.conversion709) },
-                            onDeleteCustomLUT: { lutStore.deleteCustomLUT($0) }
-                        )
-                    case .creative:
-                        LUTSelectorSection(
-                            title: "Creative Look LUT",
-                            emptyOptionTitle: "None",
-                            category: .creative,
-                            items: lutStore.creativeLUTs,
-                            selectedLUTId: $settings.selectedCreativeLUTId,
-                            intensity: $settings.creativeIntensity,
-                            onImportTapped: { onRequestCubeImport(.creative) },
-                            onDeleteCustomLUT: { lutStore.deleteCustomLUT($0) }
-                        )
-                    case .color:
-                        BasicColorSection(settings: $settings)
-                    case .sCurve:
-                        SCurveEditorView(
-                            points: $settings.sCurvePoints,
-                            isEnabled: $settings.isSCurveEnabled,
-                            lumaHistogram: lumaHistogram,
-                            onReset: { settings.resetSCurve() }
-                        )
-                    case .presets:
-                        PresetsSectionView(
-                            settings: $settings,
-                            presetStore: presetStore,
-                            lutStore: lutStore
-                        )
-                    }
-                }
-                .padding(14)
+                activeTabContent
+                    .padding(14)
             }
         }
         .background(Color(white: 0.08))
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 6) {
+            ForEach(GradingTab.allCases) { tab in
+                tabButton(for: tab)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+
+    private func tabButton(for tab: GradingTab) -> some View {
+        let isSelected = activeTab == tab
+        let isActive = hasActiveChanges(for: tab)
+        return Button {
+            HapticFeedback.selection()
+            activeTab = tab
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: tab.icon)
+                    .font(.caption2)
+                Text(tab.rawValue)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+            .background(
+                isSelected ? Color.blue.opacity(0.22) : Color.white.opacity(0.05),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
+            )
+            .overlay(alignment: .topTrailing) {
+                if isActive {
+                    Circle()
+                        .fill(Color.blue)
+                        .frame(width: 5, height: 5)
+                        .padding(4)
+                }
+            }
+            .foregroundStyle(isSelected ? .blue : .secondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var activeTabContent: some View {
+        VStack(spacing: 14) {
+            switch activeTab {
+            case .conversion:
+                LUTSelectorSection(
+                    title: "Rec.709 Conversion LUT",
+                    emptyOptionTitle: "Bypass (Original Log)",
+                    category: .conversion709,
+                    items: lutStore.conversionLUTs,
+                    selectedLUTId: $settings.selectedConversionLUTId,
+                    intensity: $settings.conversionIntensity,
+                    onImportTapped: { onRequestCubeImport(.conversion709) },
+                    onDeleteCustomLUT: { lutStore.deleteCustomLUT($0) }
+                )
+            case .creative:
+                LUTSelectorSection(
+                    title: "Creative Look LUT",
+                    emptyOptionTitle: "None",
+                    category: .creative,
+                    items: lutStore.creativeLUTs,
+                    selectedLUTId: $settings.selectedCreativeLUTId,
+                    intensity: $settings.creativeIntensity,
+                    onImportTapped: { onRequestCubeImport(.creative) },
+                    onDeleteCustomLUT: { lutStore.deleteCustomLUT($0) }
+                )
+            case .color:
+                BasicColorSection(settings: $settings)
+            case .sCurve:
+                SCurveEditorView(
+                    points: $settings.sCurvePoints,
+                    isEnabled: $settings.isSCurveEnabled,
+                    lumaHistogram: lumaHistogram,
+                    onReset: { settings.resetSCurve() }
+                )
+            case .presets:
+                PresetsSectionView(
+                    settings: $settings,
+                    presetStore: presetStore,
+                    lutStore: lutStore
+                )
+            }
+        }
     }
 }

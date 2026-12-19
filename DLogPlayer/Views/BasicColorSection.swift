@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 
+@MainActor
 enum HapticFeedback {
     static func light() {
         let generator = UIImpactFeedbackGenerator(style: .light)
@@ -170,87 +171,94 @@ struct GradingSliderRow: View {
 
     private var customSlider: some View {
         GeometryReader { geo in
-            let thumbSize: CGFloat = 22
-            let trackWidth = max(1, geo.size.width - thumbSize)
-            let span = max(1e-5, range.upperBound - range.lowerBound)
-            let valueFraction = max(0, min(1, (value - range.lowerBound) / span))
-            let defaultFraction = max(0, min(1, (defaultValue - range.lowerBound) / span))
-            let thumbX = thumbSize * 0.5 + CGFloat(valueFraction) * trackWidth
-            let centerX = thumbSize * 0.5 + CGFloat(defaultFraction) * trackWidth
-
-            ZStack(alignment: .leading) {
-                if let gradientColors {
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: gradientColors,
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(height: 8)
-                        .overlay(
-                            Capsule()
-                                .stroke(Color.white.opacity(0.20), lineWidth: 0.8)
-                        )
-                } else {
-                    Capsule()
-                        .fill(Color.white.opacity(0.14))
-                        .frame(height: 6)
-
-                    if isBipolar {
-                        let fillStartX = min(centerX, thumbX)
-                        let fillWidth = max(0, abs(thumbX - centerX))
-                        Capsule()
-                            .fill(Color.blue)
-                            .frame(width: fillWidth, height: 6)
-                            .offset(x: fillStartX)
-                    } else {
-                        let fillWidth = max(6, thumbX)
-                        Capsule()
-                            .fill(Color.blue)
-                            .frame(width: fillWidth, height: 6)
-                    }
-                }
-
-                if isBipolar {
-                    Rectangle()
-                        .fill(gradientColors != nil ? Color.black.opacity(0.45) : Color.white.opacity(0.55))
-                        .frame(width: 1.5, height: 10)
-                        .position(x: centerX, y: geo.size.height * 0.5)
-                }
-
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: thumbSize, height: thumbSize)
-                    .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
-                    .position(x: thumbX, y: geo.size.height * 0.5)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        let normalized = (drag.location.x - thumbSize * 0.5) / trackWidth
-                        let clamped = max(0, min(1, Double(normalized)))
-                        let nextValue = range.lowerBound + clamped * span
-
-                        // Haptic detent when crossing the neutral default value
-                        if isBipolar, let prev = lastDragValue {
-                            let crossedZero = (prev < defaultValue && nextValue >= defaultValue)
-                                || (prev > defaultValue && nextValue <= defaultValue)
-                            if crossedZero {
-                                HapticFeedback.light()
-                            }
-                        }
-                        lastDragValue = nextValue
-                        value = nextValue
-                    }
-                    .onEnded { _ in
-                        lastDragValue = nil
-                    }
-            )
+            sliderBody(in: geo.size)
         }
         .frame(height: 28)
+    }
+
+    private func sliderBody(in size: CGSize) -> some View {
+        let thumbSize: CGFloat = 22
+        let trackWidth = max(1, size.width - thumbSize)
+        let span = max(1e-5, range.upperBound - range.lowerBound)
+        let valueFraction = max(0, min(1, (value - range.lowerBound) / span))
+        let defaultFraction = max(0, min(1, (defaultValue - range.lowerBound) / span))
+        let thumbX = thumbSize * 0.5 + CGFloat(valueFraction) * trackWidth
+        let centerX = thumbSize * 0.5 + CGFloat(defaultFraction) * trackWidth
+
+        return ZStack(alignment: .leading) {
+            trackLayer(centerX: centerX, thumbX: thumbX, thumbSize: thumbSize)
+
+            if isBipolar {
+                Rectangle()
+                    .fill(gradientColors != nil ? Color.black.opacity(0.45) : Color.white.opacity(0.55))
+                    .frame(width: 1.5, height: 10)
+                    .position(x: centerX, y: size.height * 0.5)
+            }
+
+            Circle()
+                .fill(Color.white)
+                .frame(width: thumbSize, height: thumbSize)
+                .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+                .position(x: thumbX, y: size.height * 0.5)
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    let normalized = (drag.location.x - thumbSize * 0.5) / trackWidth
+                    let clamped = max(0, min(1, Double(normalized)))
+                    let nextValue = range.lowerBound + clamped * span
+
+                    if isBipolar, let prev = lastDragValue {
+                        let crossedZero = (prev < defaultValue && nextValue >= defaultValue)
+                            || (prev > defaultValue && nextValue <= defaultValue)
+                        if crossedZero {
+                            HapticFeedback.light()
+                        }
+                    }
+                    lastDragValue = nextValue
+                    value = nextValue
+                }
+                .onEnded { _ in
+                    lastDragValue = nil
+                }
+        )
+    }
+
+    @ViewBuilder
+    private func trackLayer(centerX: CGFloat, thumbX: CGFloat, thumbSize: CGFloat) -> some View {
+        if let gradientColors {
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: gradientColors,
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(height: 8)
+                .overlay(
+                    Capsule()
+                        .stroke(Color.white.opacity(0.20), lineWidth: 0.8)
+                )
+        } else {
+            Capsule()
+                .fill(Color.white.opacity(0.14))
+                .frame(height: 6)
+
+            if isBipolar {
+                let fillStartX = min(centerX, thumbX)
+                let fillWidth = max(0, abs(thumbX - centerX))
+                Capsule()
+                    .fill(Color.blue)
+                    .frame(width: fillWidth, height: 6)
+                    .offset(x: fillStartX)
+            } else {
+                Capsule()
+                    .fill(Color.blue)
+                    .frame(width: max(6, thumbX), height: 6)
+            }
+        }
     }
 }

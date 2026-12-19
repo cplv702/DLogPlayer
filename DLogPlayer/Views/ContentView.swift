@@ -52,191 +52,218 @@ struct ContentView: View {
     }
 
     var body: some View {
+        navigationWithImporters
+            .sheet(isPresented: $isShowingExportSheet) {
+                ExportSheetView(controller: playerController, lutStore: lutStore)
+            }
+            .onChange(of: playerController.loadErrorMessage) { _, msg in
+                if let msg { alertMessage = msg }
+            }
+            .onChange(of: playerController.statusToastMessage) { _, msg in
+                scheduleToastDismiss(for: msg)
+            }
+            .alert("Notice", isPresented: alertPresentedBinding) {
+                Button("OK", role: .cancel) { alertMessage = nil }
+            } message: {
+                Text(alertMessage ?? "")
+            }
+    }
+
+    private var navigationWithImporters: some View {
+        mainNavigationView
+            .photosPicker(
+                isPresented: $isShowingPhotosPicker,
+                selection: $selectedPhotoItems,
+                maxSelectionCount: 25,
+                matching: .videos,
+                photoLibrary: .shared()
+            )
+            .onChange(of: selectedPhotoItems) { _, newItems in
+                guard !newItems.isEmpty else { return }
+                resetZoom()
+                Task {
+                    await playerController.loadFromPhotosPicker(newItems)
+                }
+            }
+            .fileImporter(
+                isPresented: $isShowingVideoImporter,
+                allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie],
+                allowsMultipleSelection: true
+            ) { result in
+                handleVideoImport(result)
+            }
+            .fileImporter(
+                isPresented: $isShowingCubeImporter,
+                allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data, .plainText, .data],
+                allowsMultipleSelection: false
+            ) { result in
+                handleCubeImport(result)
+            }
+    }
+
+    private var alertPresentedBinding: Binding<Bool> {
+        Binding(
+            get: { alertMessage != nil },
+            set: { if !$0 { alertMessage = nil } }
+        )
+    }
+
+    private var mainNavigationView: some View {
         NavigationStack {
             GeometryReader { rootGeo in
-                let wideLayout = verticalSizeClass == .compact || rootGeo.size.width > rootGeo.size.height
-                Group {
-                    if isFullscreenMonitor {
-                        videoMonitorCanvas
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .ignoresSafeArea()
-                    } else if wideLayout {
-                        HStack(spacing: 0) {
-                            playerStageView
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                            if !isPanelCollapsedInLandscape {
-                                Divider().overlay(Color.white.opacity(0.1))
-                                GradingControlsPanel(
-                                    settings: $playerController.settings,
-                                    lutStore: lutStore,
-                                    presetStore: presetStore,
-                                    activeTab: $activeTab,
-                                    lumaHistogram: playerController.histogram?.luma,
-                                    onRequestCubeImport: beginCubeImport
-                                )
-                                .frame(width: isPad ? 370 : 340)
-                            }
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            playerStageView
-                                .frame(maxWidth: .infinity)
-                                .frame(height: isPad ? max(360, rootGeo.size.height * 0.56) : 310)
-
-                            Divider().overlay(Color.white.opacity(0.1))
-
-                            GradingControlsPanel(
-                                settings: $playerController.settings,
-                                lutStore: lutStore,
-                                presetStore: presetStore,
-                                activeTab: $activeTab,
-                                lumaHistogram: playerController.histogram?.luma,
-                                onRequestCubeImport: beginCubeImport
-                            )
+                layoutContent(for: rootGeo.size)
+                    .onAppear {
+                        isWideContainer = rootGeo.size.width > rootGeo.size.height
+                        playerController.isCurveTabVisible = (activeTab == .sCurve && !isFullscreenMonitor)
+                    }
+                    .onChange(of: rootGeo.size) { _, newSize in
+                        isWideContainer = newSize.width > newSize.height
+                    }
+                    .onChange(of: activeTab) { _, tab in
+                        playerController.isCurveTabVisible = (tab == .sCurve && !isFullscreenMonitor)
+                    }
+                    .onChange(of: isFullscreenMonitor) { _, fullscreen in
+                        playerController.isCurveTabVisible = (activeTab == .sCurve && !fullscreen)
+                        if !fullscreen {
+                            isFullscreenHUDHidden = false
                         }
                     }
-                }
-                .onAppear {
-                    isWideContainer = rootGeo.size.width > rootGeo.size.height
-                    playerController.isCurveTabVisible = (activeTab == .sCurve && !isFullscreenMonitor)
-                }
-                .onChange(of: rootGeo.size) { _, newSize in
-                    isWideContainer = newSize.width > newSize.height
-                }
-                .onChange(of: activeTab) { _, tab in
-                    playerController.isCurveTabVisible = (tab == .sCurve && !isFullscreenMonitor)
-                }
-                .onChange(of: isFullscreenMonitor) { _, fullscreen in
-                    playerController.isCurveTabVisible = (activeTab == .sCurve && !fullscreen)
-                    if !fullscreen {
-                        isFullscreenHUDHidden = false
-                    }
-                }
             }
             .background(Color.black)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(isFullscreenMonitor ? .hidden : .visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    openMediaMenu
-                }
+            .toolbar { mainToolbar }
+        }
+    }
 
-                ToolbarItem(placement: .principal) {
-                    headerStatusBadge
-                }
+    @ViewBuilder
+    private func layoutContent(for size: CGSize) -> some View {
+        let wideLayout = verticalSizeClass == .compact || size.width > size.height
+        if isFullscreenMonitor {
+            videoMonitorCanvas
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+        } else if wideLayout {
+            HStack(spacing: 0) {
+                playerStageView
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if isLandscape {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                isPanelCollapsedInLandscape.toggle()
-                            }
-                        } label: {
-                            Image(systemName: isPanelCollapsedInLandscape ? "sidebar.right" : "rectangle.expand.vertical")
-                        }
-                    }
-
-                    monitorToolsMenu
-
-                    Button {
-                        Task { await playerController.captureAndSaveStillFrame() }
-                    } label: {
-                        Image(systemName: "camera")
-                    }
-                    .disabled(playerController.currentAsset == nil)
-
-                    Menu {
-                        Button("Reset Grading", role: .destructive) {
-                            playerController.settings.resetAll()
-                        }
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                    }
-
-                    Button {
-                        isShowingExportSheet = true
-                    } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
-                            .fontWeight(.semibold)
-                    }
-                    .disabled(playerController.currentAsset == nil)
+                if !isPanelCollapsedInLandscape {
+                    Divider().overlay(Color.white.opacity(0.1))
+                    gradingControlsPanel
+                        .frame(width: isPad ? 370 : 340)
                 }
             }
+        } else {
+            VStack(spacing: 0) {
+                playerStageView
+                    .frame(maxWidth: .infinity)
+                    .frame(height: isPad ? max(360, size.height * 0.56) : 310)
+
+                Divider().overlay(Color.white.opacity(0.1))
+
+                gradingControlsPanel
+            }
         }
-        .photosPicker(
-            isPresented: $isShowingPhotosPicker,
-            selection: $selectedPhotoItems,
-            maxSelectionCount: 25,
-            matching: .videos,
-            photoLibrary: .shared()
+    }
+
+    private var gradingControlsPanel: some View {
+        GradingControlsPanel(
+            settings: $playerController.settings,
+            lutStore: lutStore,
+            presetStore: presetStore,
+            activeTab: $activeTab,
+            lumaHistogram: playerController.histogram?.luma,
+            onRequestCubeImport: beginCubeImport
         )
-        .onChange(of: selectedPhotoItems) { _, newItems in
-            guard !newItems.isEmpty else { return }
-            resetZoom()
-            Task {
-                await playerController.loadFromPhotosPicker(newItems)
-            }
+    }
+
+    @ToolbarContentBuilder
+    private var mainToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            openMediaMenu
         }
-        .fileImporter(
-            isPresented: $isShowingVideoImporter,
-            allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie],
-            allowsMultipleSelection: true
-        ) { result in
-            switch result {
-            case .success(let urls):
-                if !urls.isEmpty {
-                    resetZoom()
-                    Task { await playerController.loadFromFilesApp(urls) }
-                }
-            case .failure(let error):
-                alertMessage = error.localizedDescription
-            }
+
+        ToolbarItem(placement: .principal) {
+            headerStatusBadge
         }
-        .fileImporter(
-            isPresented: $isShowingCubeImporter,
-            allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data, .plainText, .data],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                do {
-                    let imported = try lutStore.importCubeLUT(from: url, category: pendingCubeCategory)
-                    if pendingCubeCategory == .conversion709 {
-                        playerController.settings.selectedConversionLUTId = imported.id
-                    } else {
-                        playerController.settings.selectedCreativeLUTId = imported.id
+
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if isLandscape {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isPanelCollapsedInLandscape.toggle()
                     }
-                } catch {
-                    alertMessage = error.localizedDescription
+                } label: {
+                    Image(systemName: isPanelCollapsedInLandscape ? "sidebar.right" : "rectangle.expand.vertical")
                 }
-            case .failure(let error):
+            }
+
+            monitorToolsMenu
+
+            Button {
+                Task { await playerController.captureAndSaveStillFrame() }
+            } label: {
+                Image(systemName: "camera")
+            }
+            .disabled(playerController.currentAsset == nil)
+
+            Menu {
+                Button("Reset Grading", role: .destructive) {
+                    playerController.settings.resetAll()
+                }
+            } label: {
+                Image(systemName: "arrow.counterclockwise")
+            }
+
+            Button {
+                isShowingExportSheet = true
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+                    .fontWeight(.semibold)
+            }
+            .disabled(playerController.currentAsset == nil)
+        }
+    }
+
+    private func handleVideoImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            if !urls.isEmpty {
+                resetZoom()
+                Task { await playerController.loadFromFilesApp(urls) }
+            }
+        case .failure(let error):
+            alertMessage = error.localizedDescription
+        }
+    }
+
+    private func handleCubeImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            do {
+                let imported = try lutStore.importCubeLUT(from: url, category: pendingCubeCategory)
+                if pendingCubeCategory == .conversion709 {
+                    playerController.settings.selectedConversionLUTId = imported.id
+                } else {
+                    playerController.settings.selectedCreativeLUTId = imported.id
+                }
+            } catch {
                 alertMessage = error.localizedDescription
             }
+        case .failure(let error):
+            alertMessage = error.localizedDescription
         }
-        .sheet(isPresented: $isShowingExportSheet) {
-            ExportSheetView(controller: playerController, lutStore: lutStore)
-        }
-        .onChange(of: playerController.loadErrorMessage) { _, msg in
-            if let msg { alertMessage = msg }
-        }
-        .onChange(of: playerController.statusToastMessage) { _, msg in
-            guard msg != nil else { return }
-            Task {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                if playerController.statusToastMessage == msg {
-                    playerController.statusToastMessage = nil
-                }
+    }
+
+    private func scheduleToastDismiss(for msg: String?) {
+        guard let msg else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if playerController.statusToastMessage == msg {
+                playerController.statusToastMessage = nil
             }
-        }
-        .alert("Notice", isPresented: Binding(
-            get: { alertMessage != nil },
-            set: { if !$0 { alertMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
         }
     }
 
@@ -277,91 +304,22 @@ struct ContentView: View {
                 Color(white: 0.04)
 
                 if playerController.assetInfo != nil {
-                    ZStack {
-                        MetalVideoView(playerController: playerController)
-
-                        if frameGuidePreset != .none {
-                            FrameGuidesOverlayView(
-                                preset: frameGuidePreset,
-                                videoSize: videoAspectSize
-                            )
+                    videoRenderLayer
+                        .scaleEffect(effectiveZoom)
+                        .offset(panOffset)
+                        .contentShape(Rectangle())
+                        .gesture(panGesture(in: stageGeo.size))
+                        .simultaneousGesture(pinchGesture(in: stageGeo.size))
+                        .simultaneousGesture(holdToPeekGesture)
+                        .onTapGesture(count: 2) {
+                            handleDoubleTapZoom()
                         }
-
-                        if playerController.settings.isSplitScreenEnabled
-                            && !playerController.settings.isBypassed
-                            && !playerController.isPeekingOriginal {
-                            VideoComparisonOverlay(
-                                splitPosition: $playerController.settings.splitPosition,
-                                videoSize: videoAspectSize,
-                                isZoomed: effectiveZoom > 1.02
-                            )
-                        }
-                    }
-                    .scaleEffect(effectiveZoom)
-                    .offset(panOffset)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 2)
-                            .onChanged { value in
-                                guard effectiveZoom > 1.02 else { return }
-                                let proposed = CGSize(
-                                    width: lastPanOffset.width + value.translation.width,
-                                    height: lastPanOffset.height + value.translation.height
-                                )
-                                panOffset = clampedPan(proposed, in: stageGeo.size, scale: effectiveZoom)
-                            }
-                            .onEnded { _ in
-                                lastPanOffset = panOffset
-                            }
-                    )
-                    .simultaneousGesture(
-                        MagnificationGesture()
-                            .onChanged { value in
-                                liveZoomMultiplier = value
-                                panOffset = clampedPan(panOffset, in: stageGeo.size, scale: effectiveZoom)
-                            }
-                            .onEnded { value in
-                                let next = max(1.0, min(5.0, zoomScale * value))
-                                zoomScale = next
-                                liveZoomMultiplier = 1.0
-                                if next <= 1.02 {
-                                    resetZoom()
-                                } else {
-                                    panOffset = clampedPan(panOffset, in: stageGeo.size, scale: next)
-                                    lastPanOffset = panOffset
-                                }
-                            }
-                    )
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.22)
-                            .sequenced(before: DragGesture(minimumDistance: 0))
-                            .onChanged { value in
-                                guard !playerController.settings.isSplitScreenEnabled,
-                                      effectiveZoom <= 1.02 else { return }
-                                if case .second(true, _) = value {
-                                    playerController.isPeekingOriginal = true
-                                }
-                            }
-                            .onEnded { _ in
-                                playerController.isPeekingOriginal = false
-                            }
-                    )
-                    .onTapGesture(count: 2) {
-                        if effectiveZoom > 1.05 {
-                            resetZoom()
-                        } else {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                zoomScale = 2.5
-                                liveZoomMultiplier = 1.0
+                        .onTapGesture(count: 1) {
+                            guard isFullscreenMonitor else { return }
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isFullscreenHUDHidden.toggle()
                             }
                         }
-                    }
-                    .onTapGesture(count: 1) {
-                        guard isFullscreenMonitor else { return }
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isFullscreenHUDHidden.toggle()
-                        }
-                    }
 
                     if !(isFullscreenMonitor && isFullscreenHUDHidden) {
                         monitorOverlayHUD
@@ -371,16 +329,103 @@ struct ContentView: View {
                 }
 
                 if playerController.isLoadingVideo {
-                    ZStack {
-                        Color.black.opacity(0.55)
-                        ProgressView("Loading 10-bit footage…")
-                            .tint(.blue)
-                            .padding()
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    }
+                    loadingOverlay
                 }
             }
             .clipped()
+        }
+    }
+
+    private var videoRenderLayer: some View {
+        ZStack {
+            MetalVideoView(playerController: playerController)
+
+            if frameGuidePreset != .none {
+                FrameGuidesOverlayView(
+                    preset: frameGuidePreset,
+                    videoSize: videoAspectSize
+                )
+            }
+
+            if playerController.settings.isSplitScreenEnabled
+                && !playerController.settings.isBypassed
+                && !playerController.isPeekingOriginal {
+                VideoComparisonOverlay(
+                    splitPosition: $playerController.settings.splitPosition,
+                    videoSize: videoAspectSize,
+                    isZoomed: effectiveZoom > 1.02
+                )
+            }
+        }
+    }
+
+    private var loadingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.55)
+            ProgressView("Loading 10-bit footage…")
+                .tint(.blue)
+                .padding()
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    private func panGesture(in stageSize: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .onChanged { value in
+                guard effectiveZoom > 1.02 else { return }
+                let proposed = CGSize(
+                    width: lastPanOffset.width + value.translation.width,
+                    height: lastPanOffset.height + value.translation.height
+                )
+                panOffset = clampedPan(proposed, in: stageSize, scale: effectiveZoom)
+            }
+            .onEnded { _ in
+                lastPanOffset = panOffset
+            }
+    }
+
+    private func pinchGesture(in stageSize: CGSize) -> some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                liveZoomMultiplier = value
+                panOffset = clampedPan(panOffset, in: stageSize, scale: effectiveZoom)
+            }
+            .onEnded { value in
+                let next = max(1.0, min(5.0, zoomScale * value))
+                zoomScale = next
+                liveZoomMultiplier = 1.0
+                if next <= 1.02 {
+                    resetZoom()
+                } else {
+                    panOffset = clampedPan(panOffset, in: stageSize, scale: next)
+                    lastPanOffset = panOffset
+                }
+            }
+    }
+
+    private var holdToPeekGesture: some Gesture {
+        LongPressGesture(minimumDuration: 0.22)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                guard !playerController.settings.isSplitScreenEnabled,
+                      effectiveZoom <= 1.02 else { return }
+                if case .second(true, _) = value {
+                    playerController.isPeekingOriginal = true
+                }
+            }
+            .onEnded { _ in
+                playerController.isPeekingOriginal = false
+            }
+    }
+
+    private func handleDoubleTapZoom() {
+        if effectiveZoom > 1.05 {
+            resetZoom()
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                zoomScale = 2.5
+                liveZoomMultiplier = 1.0
+            }
         }
     }
 

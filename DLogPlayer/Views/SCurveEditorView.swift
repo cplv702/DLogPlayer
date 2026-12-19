@@ -10,112 +10,120 @@ struct SCurveEditorView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack {
-                Toggle("S-Curve", isOn: $isEnabled)
-                    .font(.subheadline.weight(.semibold))
-                    .tint(.blue)
-
-                Spacer()
-
-                if let activeID = activePointID,
-                   let pt = points.first(where: { $0.id == activeID }) {
-                    Text(String(format: "In %.0f%%  Out %.0f%%", pt.x * 100, pt.y * 100))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.blue)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.blue.opacity(0.15), in: Capsule())
-                }
-
-                Button("Reset") {
-                    HapticFeedback.light()
-                    onReset()
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            }
-
-            // Preset chips
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(SCurvePreset.allCases) { preset in
-                        let isSelected = pointsMatch(preset.points)
-                        Button {
-                            HapticFeedback.selection()
-                            isEnabled = true
-                            points = preset.points
-                        } label: {
-                            Text(preset.rawValue)
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    isSelected ? Color.blue.opacity(0.25) : Color.white.opacity(0.08),
-                                    in: Capsule()
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
-                                )
-                                .foregroundStyle(isSelected ? .blue : .primary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            // Interactive Curve Canvas
-            GeometryReader { geo in
-                let size = geo.size
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(white: 0.08))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                        )
-
-                    Canvas { context, canvasSize in
-                        drawHistogramBackdrop(in: &context, size: canvasSize)
-                        drawGrid(in: &context, size: canvasSize)
-                        drawDiagonal(in: &context, size: canvasSize)
-                        drawSmoothCurve(in: &context, size: canvasSize)
-                    }
-
-                    ForEach(points) { point in
-                        let pos = viewPosition(for: point, in: size)
-                        let isActive = activePointID == point.id
-                        Circle()
-                            .fill(isActive ? Color.blue : Color.white)
-                            .frame(width: isActive ? 18 : 14, height: isActive ? 18 : 14)
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.black.opacity(0.7), lineWidth: 2)
-                            )
-                            .shadow(color: .black.opacity(0.4), radius: 2)
-                            .position(pos)
-                    }
-                }
-                .opacity(isEnabled ? 1.0 : 0.45)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            if !isEnabled { isEnabled = true }
-                            if activePointID == nil {
-                                activePointID = nearestPointID(to: value.location, in: size)
-                            }
-                            if let id = activePointID {
-                                updatePoint(id: id, to: value.location, in: size)
-                            }
-                        }
-                        .onEnded { _ in
-                            activePointID = nil
-                        }
-                )
-            }
-            .frame(height: 175)
+            headerRow
+            presetChipsBar
+            curveCanvas
         }
+    }
+
+    private var headerRow: some View {
+        HStack {
+            Toggle("S-Curve", isOn: $isEnabled)
+                .font(.subheadline.weight(.semibold))
+                .tint(.blue)
+
+            Spacer()
+
+            if let activeID = activePointID,
+               let pt = points.first(where: { $0.id == activeID }) {
+                Text(String(format: "In %.0f%%  Out %.0f%%", pt.x * 100, pt.y * 100))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.blue)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.blue.opacity(0.15), in: Capsule())
+            }
+
+            Button("Reset") {
+                HapticFeedback.light()
+                onReset()
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private var presetChipsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(SCurvePreset.allCases) { preset in
+                    let isSelected = pointsMatch(preset.points)
+                    Button {
+                        HapticFeedback.selection()
+                        isEnabled = true
+                        points = preset.points
+                    } label: {
+                        Text(preset.rawValue)
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? Color.blue.opacity(0.25) : Color.white.opacity(0.08),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule()
+                                    .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 1)
+                            )
+                            .foregroundStyle(isSelected ? .blue : .primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var curveCanvas: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(white: 0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    )
+
+                Canvas { context, canvasSize in
+                    drawHistogramBackdrop(in: &context, size: canvasSize)
+                    drawGrid(in: &context, size: canvasSize)
+                    drawDiagonal(in: &context, size: canvasSize)
+                    drawSmoothCurve(in: &context, size: canvasSize)
+                }
+
+                ForEach(points) { point in
+                    let pos = viewPosition(for: point, in: size)
+                    let isActive = activePointID == point.id
+                    Circle()
+                        .fill(isActive ? Color.blue : Color.white)
+                        .frame(width: isActive ? 18 : 14, height: isActive ? 18 : 14)
+                        .overlay(
+                            Circle()
+                                .stroke(Color.black.opacity(0.7), lineWidth: 2)
+                        )
+                        .shadow(color: .black.opacity(0.4), radius: 2)
+                        .position(pos)
+                }
+            }
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !isEnabled { isEnabled = true }
+                        if activePointID == nil {
+                            activePointID = nearestPointID(to: value.location, in: size)
+                        }
+                        if let id = activePointID {
+                            updatePoint(id: id, to: value.location, in: size)
+                        }
+                    }
+                    .onEnded { _ in
+                        activePointID = nil
+                    }
+            )
+        }
+        .frame(height: 175)
     }
 
     private func viewPosition(for point: CurvePoint, in size: CGSize) -> CGPoint {
